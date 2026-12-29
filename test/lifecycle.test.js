@@ -235,7 +235,7 @@ test('ws: a refused push (protected branch) fails with the server message, no re
   fs.writeFileSync(hook, '#!/bin/sh\necho "protected branch" >&2\nexit 1\n', { mode: 0o755 });
   const r = ws(a, 'add', 'p', '--track', 'patch', '--title', 'P');
   assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /refused/);
+  assert.match(r.stderr, /refused: .*protected branch/);
   assert.ok(!/kept changing/.test(r.stderr));
 });
 
@@ -248,6 +248,15 @@ test('ws: never overwrites local edits in the default-branch checkout', () => {
   assert.match(remoteFile(a, 'work-state.md'), /\*\*k\*\*/);
   assert.strictEqual(git(a, 'status', '--porcelain'), 'M work-state.md', 'only the user edit, nothing staged backwards');
   assert.match(fs.readFileSync(path.join(a, 'work-state.md'), 'utf-8'), /my note/);
+  // an edit to a file the remote changed in between is protected too
+  const { a: a2, b: b2 } = setup();
+  fs.writeFileSync(path.join(b2, 'other.txt'), 'theirs\n');
+  git(b2, 'add', 'other.txt');
+  git(b2, 'commit', '-qm', 'other');
+  git(b2, 'push', '-q', 'origin', 'master');
+  fs.writeFileSync(path.join(a2, 'other.txt'), 'mine\n');
+  assert.strictEqual(ws(a2, 'add', 'k2', '--track', 'task', '--title', 'K2').status, 0);
+  assert.strictEqual(git(a2, 'status', '--porcelain'), '?? other.txt', 'local master left behind, untouched');
   const local = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
   git(local, 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(local, 'work-state.md'), '# WS\n');
