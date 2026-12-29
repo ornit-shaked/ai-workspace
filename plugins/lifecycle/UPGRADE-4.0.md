@@ -20,8 +20,8 @@
 
 - Old fences stay. prime lists the old Features table rows that aren't done as "Older features table".
 - The board section is added on the first `ws.js` write. Put an old feature on the board when someone picks it up: `ws.js start <id> --track feature --title "<title>"`.
-- Stop editing `work-state.md` in branches. Branches already open may still carry edits to it; merge them as usual, then use `ws.js` only.
-- Old `lifecycle:prs`, `lifecycle:ready` and `brain:freeform` fences are no longer written; delete them when convenient (in a PR from a branch, once).
+- Stop editing `work-state.md` in branches. In a branch that is already open, drop its edits to it before the PR merges: `git checkout origin/master -- work-state.md` (main for `main`), then commit.
+- Old `lifecycle:prs`, `lifecycle:ready`, `lifecycle:backlog` and `brain:freeform` fences are no longer read or written. They can stay; nothing needs deleting.
 
 ## If you had copied advisors into a project
 

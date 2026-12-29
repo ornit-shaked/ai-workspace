@@ -28,8 +28,10 @@ Goal: [feature.md](feature.md). User docs: [plugins/lifecycle/README.md](../../p
 ## 3. Edge cases
 
 - Lost race → rebuild on the new tip (4 tries). Offline with a remote → refuse (never diverge). No remote → local CAS on the branch ref.
-- Default branch checked out somewhere → fast-forwarded with `read-tree -m -u`; local edits there → note, nothing overwritten.
-- Protected default branch → push fails with the server's message; allow the board commits or point `LIFECYCLE_BASE` elsewhere.
+- Default branch checked out somewhere → fast-forwarded with `read-tree -m -u`. Edits to a shared file there: with a remote, the local branch stays behind (note); without one, `ws.js` refuses. Nothing is overwritten.
+- Protected default branch → no retry; fails with the server's message. Allow the board commits or point `LIFECYCLE_BASE` elsewhere.
+- Remote without the default branch yet → the first write creates it. Network calls never wait on a credential prompt.
+- `start --no-worktree` on the default branch → refused. Code changes no test maps to → `test.js` runs `full`.
 - Squash merge without `gh` → `ws.js done <slug>`.
 - 3.x Features table → listed by prime, untouched; items join the board when claimed.
 
@@ -39,4 +41,4 @@ Graph interpreter, schema and per-project overrides (D2); generated per-project 
 
 ## 5. Verification
 
-`npm test` (`test/lifecycle.test.js`: board ops, two-clone claim race, stale-view retry, branch never touched, no-remote mode, merge sync, route, tracks references, flow freshness, test.js mapping/red output, prime silence and size, export). CI also runs `npm run flow:check`.
+`npm test` (`test/lifecycle.test.js`, 22 cases: board ops and CRLF, two-clone claim race, stale-view retry, branch never touched, no-remote mode, merge sync, protected branch, dirty default checkout, drop-lesson, route, tracks references, flow freshness, test.js mapping/fallback/red output, prime silence, late stdin and size, export overwrite safety). CI also runs `npm run flow:check`.

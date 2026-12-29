@@ -92,8 +92,12 @@ function main() {
   if (!cmd) return console.error(`FAIL unknown scope "${scope}" (have: ${Object.keys(profile).filter((k) => k !== 'map').join(', ')})`), process.exit(2);
   if (cmd.includes('{tests}')) {
     const tests = mapTests(c.cwd, changed, profile.map);
-    if (!tests.length) return console.log(`SKIP ${scope}: no tests map to the ${changed.length} changed file(s)`);
-    cmd = cmd.replace('{tests}', tests.map((t) => JSON.stringify(t)).join(' '));
+    if (tests.length) cmd = cmd.replace('{tests}', tests.map((t) => JSON.stringify(t)).join(' '));
+    else if (!changed.length) return console.log(`SKIP ${scope}: nothing changed`);
+    else if (profile.full && !profile.full.includes('{tests}')) {
+      process.stderr.write(`no tests map to the ${changed.length} changed file(s) → running full\n`);
+      cmd = profile.full;
+    } else return console.log(`SKIP ${scope}: no tests map to the changed files and no full scope`);
   }
   if (argv.includes('--dry')) return console.log(cmd);
 

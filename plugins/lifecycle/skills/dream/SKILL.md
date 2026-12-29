@@ -11,14 +11,14 @@ Process captured lessons from `.project-brain/inbox/lessons.md` and route each t
 
 ## Overview
 
-Run it on its own branch (skill `run`, patch track): routed edits ship as one PR; board items go through `ws.js add`.
+Run it on its own branch (skill `run`, patch track): routed edits ship as one PR. Read the inbox as the default branch has it (`git show origin/HEAD:.project-brain/inbox/lessons.md`); board items go through `ws.js add`, processed lessons leave the inbox through `ws.js drop-lesson`. Never edit `lessons.md` in the branch.
 
 A workflow that classifies lessons using a routing matrix, presents proposals for approval, applies approved changes, and archives processed lessons. Converts unstructured inbox entries into actionable preferences, rules, or backlog items.
 
 ## When to Use
 
 **Symptoms:**
-- Inbox has unprocessed lessons (`- [ ]` entries in `.project-brain/inbox/lessons.md`)
+- Inbox has lessons (`YYYY-MM-DD | tag | …` lines in `.project-brain/inbox/lessons.md`)
 - Need to decide where each lesson belongs (preferences, rules, or backlog)
 - Want to capture learning without manual classification
 
@@ -56,7 +56,7 @@ A workflow that classifies lessons using a routing matrix, presents proposals fo
 | `.project-brain/memory/instructions.md` | Where to add preferences/corrections + check for duplicates |
 | `.project-brain/runbooks/` (directory) | Where to create runbook files + check for duplicate how-tos |
 | `CLAUDE.md` (project root) | Where to add hard rules/knowledge + check for duplicates |
-| `work-state.md` | Check Backlog section for duplicate ideas/artifacts |
+| `ws.js` (board) | Check ready items for duplicate ideas/artifacts |
 | `.ai-workspace/plugins/` (directory) | List directory to discover installed plugins (for plugin feedback detection) |
 
 ## Approval Flow
@@ -113,7 +113,7 @@ Check existing runbooks first — if a similar one exists, propose updating it i
 
 Check all relevant destinations:
 - `.project-brain/runbooks/` — check if a similar how-to runbook already exists
-- `work-state.md` (Backlog section) — match on keywords, artifact type, goal
+- the board (`ws.js`) — match on keywords, artifact type, goal
 - `instructions.md` — check if similar preference/correction already exists
 - `CLAUDE.md` — check if similar rule/knowledge already exists
 
@@ -142,7 +142,7 @@ Summarize, don't copy verbatim. Archive is write-only.
 
 1. Read input files (Files to Read section)
 2. **Discover installed plugins:** List `.ai-workspace/plugins/` directory (if exists) to know which plugins are available
-3. Parse `inbox/lessons.md` — find unchecked lessons
+3. Parse the inbox lines (`YYYY-MM-DD | tag | …`)
 4. For each lesson:
    - **Analyze content** semantically (not just tag)
    - **Check for plugin feedback:** Does lesson mention an installed plugin name or contain plugin-related patterns?
@@ -151,7 +151,7 @@ Summarize, don't copy verbatim. Archive is write-only.
    - **Present proposal** with analysis and reasoning
    - **Wait for approval**
    - **Apply changes** if approved (or tag as `plugin-feedback:<plugin-name>`)
-5. **Remove processed lessons** from `inbox/lessons.md` (keep only session header if all processed)
+5. **Remove processed lessons:** `ws.js drop-lesson "<the exact line>"` for each
 6. **Archive** processed block to `inbox/archive/YYYY-MM-DD.md`
 7. Print summary: lessons processed, diffs applied, runbooks created, items added to backlog, plugin feedback tagged, discarded/duplicates
 

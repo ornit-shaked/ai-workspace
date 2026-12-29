@@ -20,4 +20,4 @@ Input: `.features/<slug>/feature.md`, the code it touches, the repo's ADRs and r
 - Facts you can look up (code, docs) are yours to find, never questions for O.
 - Link to the brief; don't restate it. No task lists (plan owns them), no code beyond signatures.
 - A design question → `architect` advisor; scope → `product`.
-- Then the `reviewer` (spec policy), then the `architect` approves (`ws.js next <slug> "spec approved by architect"`) unless the spec needs O (see `run`).
+- Then the `reviewer` (`review/checklists.md` § Spec), then the `architect` approves (`ws.js next <slug> "spec approved by architect"`) unless the spec needs O (see `run`).

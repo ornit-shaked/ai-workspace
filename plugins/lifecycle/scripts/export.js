@@ -51,6 +51,16 @@ function frontmatter(md) {
   return { meta, body: (m ? m[2] : md).trim() };
 }
 
+const AGENT_MARK = 'written by lifecycle export.js';
+/** Write an agent file unless a file we did not write is already there. */
+function writeAgent(file, text) {
+  if (fs.existsSync(file) && !fs.readFileSync(file, 'utf-8').includes(AGENT_MARK)) {
+    console.error(`skip ${file}: exists and was not written by lifecycle`);
+    return;
+  }
+  write(file, text);
+}
+
 function ownedOrFree(dir) {
   return !fs.existsSync(dir) || fs.existsSync(path.join(dir, MARK));
 }
@@ -105,15 +115,15 @@ const toml = (s) => {
 exportSkills();
 if (target === 'codex' || target === 'all') {
   for (const a of advisors()) {
-    write(path.join(home, '.codex', 'agents', `${a.name}.toml`),
-      `# written by lifecycle export.js from ${path.join(root, 'agents')}\nname = ${JSON.stringify(a.name)}\ndescription = ${JSON.stringify(a.description)}\ndeveloper_instructions = ${toml(a.body)}\n`);
+    writeAgent(path.join(home, '.codex', 'agents', `${a.name}.toml`),
+      `# ${AGENT_MARK} from ${path.join(root, 'agents')}\nname = ${JSON.stringify(a.name)}\ndescription = ${JSON.stringify(a.description)}\ndeveloper_instructions = ${toml(a.body)}\n`);
   }
   upsertBlock(path.join(home, '.codex', 'AGENTS.md'), rulesBlock());
 }
 if (target === 'cursor' || target === 'all') {
   for (const a of advisors()) {
-    write(path.join(home, '.cursor', 'agents', `${a.name}.md`),
-      `---\nname: ${a.name}\ndescription: ${a.description}\nreadonly: ${a.readonly}\n---\n\n${a.body}\n`);
+    writeAgent(path.join(home, '.cursor', 'agents', `${a.name}.md`),
+      `---\nname: ${a.name}\ndescription: ${a.description}\nreadonly: ${a.readonly}\n---\n<!-- ${AGENT_MARK} -->\n\n${a.body}\n`);
   }
   console.log(`Cursor has no user-rules file: paste this once into Settings → Rules → User Rules:\n\n${rulesBlock()}\n`);
 }

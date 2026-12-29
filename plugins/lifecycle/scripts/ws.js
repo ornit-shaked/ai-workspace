@@ -15,6 +15,7 @@
  *   ws.js log "<topic> | <outcome>"                history line
  *   ws.js decide "<area> | <decision>"             owner decision (only what the owner said)
  *   ws.js lesson "<tag> | <lesson>"                lesson inbox line
+ *   ws.js drop-lesson "<exact line>"               remove a processed lesson (dream)
  *
  * Writes go straight to the default branch (see lib/git.js); branches never edit these files.
  */
@@ -126,6 +127,7 @@ function mainRoot(c) {
 
 function start(c, cfg, slug, opt) {
   const onBranch = c.branch && c.branch !== 'HEAD' && c.branch !== c.base;
+  if (!onBranch && opt.worktree === false) die(`you are on ${c.branch}; --no-worktree needs a mission branch checked out`);
   const branch = opt.branch || (onBranch ? c.branch : slug);
   const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt), here: onBranch && branch === c.branch };
   const r = boardEdit(c, cfg, 'start', a, `board: start ${slug}`);
@@ -137,7 +139,7 @@ function start(c, cfg, slug, opt) {
     excludeWorktrees(c);
     if (fs.existsSync(dir)) throw new Error(`${dir} already exists`);
     const exists = tryGit(['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: c.cwd });
-    git(['worktree', 'add', '-q', dir, ...(exists ? [branch] : ['-b', branch, baseRef(c)])], { cwd: c.cwd });
+    git(['worktree', 'add', '-q', ...(exists ? [dir, branch] : ['--no-track', '-b', branch, dir, baseRef(c)])], { cwd: c.cwd });
   } catch (e) {
     boardEdit(c, cfg, 'release', { slug }, `board: release ${slug}`);
     die(`claim released, worktree failed: ${String(e.stderr || e.message).trim()}`);
@@ -185,6 +187,10 @@ function main() {
           : (t) => board.prepend(t, `${date} | ${line}`, cmd === 'log' ? '# Session History' : '# Lessons Inbox');
         const r = updateShared(c, { [file]: edit }, `memory: ${cmd}`);
         return console.log(`${cmd} written to ${file} on ${where(c, r)}`);
+      }
+      case 'drop-lesson': {
+        const r = updateShared(c, { [cfg.files.lessons]: (t) => board.dropLine(t, pos.join(' ')) }, 'memory: drop lesson');
+        return console.log(`dropped from ${cfg.files.lessons} on ${where(c, r)}`);
       }
       default:
         die(`unknown command ${cmd}; see the header of ${__filename}`, 2);

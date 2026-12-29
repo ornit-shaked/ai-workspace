@@ -15,13 +15,26 @@ const path = require('path');
 const pluginRoot = path.resolve(__dirname, '..', '..');
 const asText = process.argv.includes('--text');
 
+/** Hook JSON from stdin; gives up after 500 ms so a stdin that never closes can't hold a session start. */
 function hookInput() {
-  if (asText || process.stdin.isTTY) return {};
-  try {
-    return JSON.parse(fs.readFileSync(0, 'utf-8') || '{}');
-  } catch {
-    return {};
-  }
+  if (asText || require('tty').isatty(0)) return Promise.resolve({});
+  return new Promise((resolve) => {
+    let data = '';
+    const done = () => {
+      clearTimeout(timer);
+      process.stdin.pause();
+      try {
+        resolve(JSON.parse(data || '{}'));
+      } catch {
+        resolve({});
+      }
+    };
+    const timer = setTimeout(done, 500);
+    process.stdin.setEncoding('utf-8');
+    process.stdin.on('data', (d) => (data += d));
+    process.stdin.on('end', done);
+    process.stdin.on('error', done);
+  });
 }
 
 function isWorker(root) {
@@ -111,19 +124,14 @@ function instructions(root) {
   return body.length > 2048 ? body.slice(0, 2045) + '...' : body;
 }
 
-const input = hookInput();
-if (input.source === 'resume') process.exit(0);
-const root = process.cwd();
-if (isWorker(root)) process.exit(0);
-
-const d = digest(root);
-const prefs = instructions(root);
-const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
-if (asText) {
-  console.log(context);
-} else {
-  console.log(JSON.stringify({
-    systemMessage: d.summary,
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context },
-  }));
-}
+hookInput().then((input) => {
+  const root = process.cwd();
+  if (input.source === 'resume' || isWorker(root)) process.exit(0);
+  const d = digest(root);
+  const prefs = instructions(root);
+  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
+  const out = asText
+    ? context
+    : JSON.stringify({ systemMessage: d.summary, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });
+  process.stdout.write(`${out}\n`, () => process.exit(0));
+});

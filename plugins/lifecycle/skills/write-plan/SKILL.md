@@ -24,4 +24,4 @@ Spec: spec.md · Phases end with: node <L>/scripts/test.js --scope full
 - Name the test scope per task; full suite only at phase ends.
 - No code beyond signatures. No restating the spec — link to its section.
 
-After writing: the `reviewer` (plan policy), then the `architect` approves (`ws.js next <slug> "plan approved by architect"`), unless the plan needs O (see `run`).
+After writing: the `reviewer` (`review/checklists.md` § Plan), then the `architect` approves (`ws.js next <slug> "plan approved by architect"`), unless the plan needs O (see `run`).

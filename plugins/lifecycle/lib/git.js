@@ -17,7 +17,7 @@ function git(args, opts = {}) {
     cwd: opts.cwd || process.cwd(),
     encoding: 'utf-8',
     input: opts.input,
-    env: opts.env ? { ...process.env, ...opts.env } : process.env,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(opts.env || {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
     timeout: opts.timeout || 60000,
   });
@@ -51,10 +51,19 @@ function defaultBranch(cwd, remote) {
   return 'master';
 }
 
-/** Fetch the default branch; returns false when offline (callers continue on local refs). */
+/** Fetch the default branch: 'ok' | 'missing' (remote has no such branch yet) | 'offline' | 'none' (no remote). */
+function fetchState(c) {
+  if (!c.remote) return 'none';
+  try {
+    git(['fetch', '-q', c.remote, `+refs/heads/${c.base}:refs/remotes/${c.remote}/${c.base}`], { cwd: c.cwd, timeout: 30000 });
+    return 'ok';
+  } catch (e) {
+    return /couldn't find remote ref/i.test(String(e.stderr || '')) ? 'missing' : 'offline';
+  }
+}
+
 function fetchBase(c) {
-  if (!c.remote) return false;
-  return tryGit(['fetch', '-q', c.remote, `+refs/heads/${c.base}:refs/remotes/${c.remote}/${c.base}`], { cwd: c.cwd, timeout: 30000 }) !== null;
+  return fetchState(c) === 'ok';
 }
 
 function baseRef(c) {
@@ -83,16 +92,31 @@ function isAncestor(c, a, b) {
   }
 }
 
-/** Fast-forward a checkout of the default branch from `from` to `to` if it is clean enough. */
-function syncCheckout(c, from, to) {
+/** The worktree that has the default branch checked out, if any. */
+function defaultCheckout(c) {
   const list = tryGit(['worktree', 'list', '--porcelain'], { cwd: c.cwd }) || '';
   for (const block of list.split('\n\n')) {
     const wt = /^worktree (.+)$/m.exec(block);
-    if (!wt || !new RegExp(`^branch refs/heads/${c.base}$`, 'm').test(block)) continue;
-    if (tryGit(['read-tree', '-m', '-u', from, to], { cwd: wt[1] }) === null) {
-      process.stderr.write(`note: ${wt[1]} has local edits to a shared file; run git status there\n`);
-    }
+    if (wt && block.split('\n').includes(`branch refs/heads/${c.base}`)) return wt[1];
   }
+  return null;
+}
+
+/** True when the checkout has no staged or unstaged edits to these files. */
+function cleanFor(wt, files) {
+  return ['diff', 'diff --cached'].every((d) => tryGit([...d.split(' '), '--quiet', 'HEAD', '--', ...files], { cwd: wt }) !== null);
+}
+
+/**
+ * Move the local default branch from `from` to `to` (compare-and-swap) and fast-forward its
+ * checkout, only when that checkout has no edits to the changed files. Returns false when skipped.
+ */
+function advanceLocal(c, from, to, files) {
+  const wt = defaultCheckout(c);
+  if (wt && !cleanFor(wt, files)) return false;
+  if (tryGit(['update-ref', `refs/heads/${c.base}`, to, from], { cwd: c.cwd }) === null) return null;
+  if (wt) tryGit(['read-tree', '-m', '-u', from, to], { cwd: wt });
+  return true;
 }
 
 /**
@@ -102,16 +126,20 @@ function syncCheckout(c, from, to) {
  */
 function updateShared(c, edits, message, { retries = 4 } = {}) {
   for (let attempt = 0; attempt < retries; attempt++) {
-    const online = fetchBase(c);
-    const ref = baseRef(c);
-    const tip = git(['rev-parse', ref], { cwd: c.cwd });
+    const state = fetchState(c);
+    if (state === 'offline') throw new Error(`cannot reach ${c.remote}; shared state was not changed (retry when online)`);
+    const remote = state === 'ok' || state === 'missing';
+    const ref = state === 'ok' ? `refs/remotes/${c.remote}/${c.base}` : `refs/heads/${c.base}`;
+    const tip = tryGit(['rev-parse', '--verify', '-q', ref], { cwd: c.cwd });
+    if (!tip) throw new Error(`no ${c.base} branch to write shared state on`);
     const changed = {};
     for (const [file, edit] of Object.entries(edits)) {
       const before = showFile(c, tip, file);
       const after = edit(before);
       if (after !== before) changed[file] = after;
     }
-    if (!Object.keys(changed).length) return { changed: false, commit: tip, pushed: false };
+    const files = Object.keys(changed);
+    if (!files.length) return { changed: false, commit: tip, pushed: false };
 
     const index = path.join(os.tmpdir(), `lifecycle-index-${process.pid}-${Date.now()}`);
     const env = { GIT_INDEX_FILE: index };
@@ -128,28 +156,27 @@ function updateShared(c, edits, message, { retries = 4 } = {}) {
       fs.rmSync(index, { force: true });
     }
 
-    const localRef = `refs/heads/${c.base}`;
-    const local = tryGit(['rev-parse', '--verify', '-q', localRef], { cwd: c.cwd });
-    if (c.remote && ref.startsWith('refs/remotes/') && online) {
+    if (remote) {
       try {
         git(['push', '-q', c.remote, `${commit}:refs/heads/${c.base}`], { cwd: c.cwd, timeout: 60000 });
       } catch (e) {
         const err = String(e.stderr || e.message);
-        if (/rejected|non-fast-forward|fetch first|stale info/i.test(err)) continue; // lost the race
-        throw new Error(`push to ${c.remote}/${c.base} failed: ${err.trim().split('\n').pop()}`);
+        if (/\[rejected\][^\n]*\((fetch first|non-fast-forward)\)|stale info/i.test(err)) continue; // lost the race
+        throw new Error(`push to ${c.remote}/${c.base} refused: ${err.trim().split('\n').pop()}`);
       }
       tryGit(['update-ref', `refs/remotes/${c.remote}/${c.base}`, commit], { cwd: c.cwd });
-      if (local && isAncestor(c, local, commit) && tryGit(['update-ref', localRef, commit, local], { cwd: c.cwd }) !== null) {
-        syncCheckout(c, local, commit);
+      const local = tryGit(['rev-parse', '--verify', '-q', `refs/heads/${c.base}`], { cwd: c.cwd });
+      if (local && isAncestor(c, local, commit) && advanceLocal(c, local, commit, files) === false) {
+        process.stderr.write(`note: local ${c.base} left behind: ${defaultCheckout(c)} has edits to ${files.join(', ')}; pull there when done\n`);
       }
       return { changed: true, commit, pushed: true };
     }
-    if (c.remote && !online) throw new Error(`cannot reach ${c.remote}; shared state was not changed (retry when online)`);
-    if (tryGit(['update-ref', localRef, commit, tip], { cwd: c.cwd }) === null) continue; // lost the race
-    syncCheckout(c, tip, commit);
+    const moved = advanceLocal(c, tip, commit, files);
+    if (moved === false) throw new Error(`${defaultCheckout(c)} has uncommitted edits to ${files.join(', ')}; commit or discard them first`);
+    if (moved === null) continue; // lost the race
     return { changed: true, commit, pushed: false };
   }
   throw new Error('another agent kept changing the shared state; try again');
 }
 
-module.exports = { git, tryGit, ctx, fetchBase, baseRef, readShared, updateShared, isAncestor };
+module.exports = { git, tryGit, ctx, fetchBase, fetchState, baseRef, readShared, updateShared, isAncestor };

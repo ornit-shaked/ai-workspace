@@ -105,9 +105,8 @@ test('ws: inside a branch it claims that branch, writes memory, and never touche
 
 test('ws: sync finishes an item whose branch was merged', () => {
   const { a } = setup();
-  ws(a, 'start', 'm', '--track', 'patch', '--title', 'M', '--no-worktree', '--branch', 'm');
-  git(a, 'fetch', '-q', 'origin');
-  git(a, 'checkout', '-q', '-b', 'm', 'origin/master');
+  git(a, 'checkout', '-q', '-b', 'm');
+  assert.strictEqual(ws(a, 'start', 'm', '--track', 'patch', '--title', 'M', '--no-worktree').status, 0);
   fs.writeFileSync(path.join(a, 'f.txt'), 'x\n');
   git(a, 'add', 'f.txt');
   git(a, 'commit', '-qm', 'f');
@@ -228,4 +227,83 @@ test('agents and skills stay small (they cost context every session)', () => {
     const desc = /^description: (.*)$/m.exec(md)[1];
     assert.ok(desc.length <= 300, `${s} description ${desc.length} chars`);
   }
+});
+
+test('ws: a refused push (protected branch) fails with the server message, no retry loop', () => {
+  const { dir, a } = setup();
+  const hook = path.join(dir, 'remote.git', 'hooks', 'pre-receive');
+  fs.writeFileSync(hook, '#!/bin/sh\necho "protected branch" >&2\nexit 1\n', { mode: 0o755 });
+  const r = ws(a, 'add', 'p', '--track', 'patch', '--title', 'P');
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /refused/);
+  assert.ok(!/kept changing/.test(r.stderr));
+});
+
+test('ws: never overwrites local edits in the default-branch checkout', () => {
+  const { a } = setup();
+  fs.appendFileSync(path.join(a, 'work-state.md'), 'my note\n');
+  const r = ws(a, 'add', 'k', '--track', 'task', '--title', 'K');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /left behind/);
+  assert.match(remoteFile(a, 'work-state.md'), /\*\*k\*\*/);
+  assert.strictEqual(git(a, 'status', '--porcelain'), 'M work-state.md', 'only the user edit, nothing staged backwards');
+  assert.match(fs.readFileSync(path.join(a, 'work-state.md'), 'utf-8'), /my note/);
+  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
+  git(local, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(local, 'work-state.md'), '# WS\n');
+  git(local, 'add', '.');
+  git(local, 'commit', '-qm', 'i');
+  fs.appendFileSync(path.join(local, 'work-state.md'), 'edit\n');
+  const r2 = ws(local, 'add', 'k', '--track', 'task', '--title', 'K');
+  assert.notStrictEqual(r2.status, 0);
+  assert.match(r2.stderr, /uncommitted edits/);
+});
+
+test('ws: --no-worktree on the default branch is refused; worktree branches do not track master', () => {
+  const { a } = setup();
+  const r = ws(a, 'start', 'q', '--track', 'patch', '--title', 'Q', '--no-worktree');
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /needs a mission branch/);
+  assert.strictEqual(ws(a, 'start', 'w', '--track', 'patch', '--title', 'W').status, 0);
+  assert.strictEqual(spawnSync('git', ['rev-parse', '--abbrev-ref', 'w@{upstream}'], { cwd: a }).status === 0, false);
+});
+
+test('ws: drop-lesson removes one processed lesson on the default branch', () => {
+  const { a } = setup();
+  ws(a, 'lesson', 'howto | one');
+  ws(a, 'lesson', 'howto | two');
+  const line = remoteFile(a, '.project-brain/inbox/lessons.md').split('\n').find((l) => l.endsWith('| howto | one'));
+  assert.strictEqual(ws(a, 'drop-lesson', line).status, 0);
+  const t = remoteFile(a, '.project-brain/inbox/lessons.md');
+  assert.ok(!t.includes('| howto | one') && t.includes('| howto | two'));
+  assert.notStrictEqual(ws(a, 'drop-lesson', 'nope').status, 0);
+});
+
+test('test.js: code changes with no mapped test run the full scope', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
+  git(dir, 'init', '-q', '-b', 'master');
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"scripts":{"test":"node -e 0"}}');
+  fs.writeFileSync(path.join(dir, 'tool.js'), '1;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'i');
+  fs.writeFileSync(path.join(dir, 'tool.js'), '2;\n');
+  const r = run(dir, 'scripts/test.js', '--scope', 'affected');
+  assert.match(r.stderr, /running full/);
+  assert.match(r.stdout, /^PASS affected/);
+});
+
+test('export: leaves agent files it did not write', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-home-'));
+  fs.mkdirSync(path.join(home, '.codex', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.codex', 'agents', 'reviewer.toml'), 'mine');
+  const r = run(__dirname, 'scripts/export.js', 'codex', '--home', home);
+  assert.match(r.stderr, /skip .*reviewer\.toml/);
+  assert.strictEqual(fs.readFileSync(path.join(home, '.codex', 'agents', 'reviewer.toml'), 'utf-8'), 'mine');
+  run(__dirname, 'scripts/export.js', 'codex', '--home', home);
+  assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'qa.toml')), 'own files are rewritten');
+});
+
+test('prime: hook input that arrives late is still read (resume stays silent)', () => {
+  const r = spawnSync('sh', ['-c', `(sleep 0.3; echo '{"source":"resume"}') | "${process.execPath}" "${path.join(L, 'skills/prime/run.js')}"`], { encoding: 'utf-8' });
+  assert.strictEqual(r.stdout, '');
 });

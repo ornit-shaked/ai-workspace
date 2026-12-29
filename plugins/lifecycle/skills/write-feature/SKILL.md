@@ -21,4 +21,4 @@ Open:      <questions; each goes to the product advisor before O>
 - No HOW: no architecture, stack, files or tasks (spec and plan own those).
 - Every done-check is measurable. "Works well" is not a check.
 - Missing WHY → ask the `product` advisor; O only for what it can't settle (`ws.js wait`).
-- Then the `reviewer` (feature policy). No separate approval: the brief is approved with the spec.
+- Then the `reviewer` (`review/checklists.md` § Brief). No separate approval: the brief is approved with the spec.

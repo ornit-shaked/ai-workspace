@@ -47,7 +47,7 @@ Three ideas carry it:
 | `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new); opens `.worktrees/<slug>`, or keeps your current branch |
 | `ws.js next <slug> "…"` · `wait <slug> "…"` | progress note · question for you |
 | `ws.js pr`, `release`, `done`, `sync` | record PR · give back · finish · finish what merged |
-| `ws.js log` · `decide` · `lesson` | history line · your standing decision · lesson inbox |
+| `ws.js log` · `decide` · `lesson` · `drop-lesson` | history line · your standing decision · lesson inbox · remove a processed lesson |
 
 The same rule covers `.project-brain/memory/history.md`, `decisions.md` and `.project-brain/inbox/lessons.md`.
 
@@ -104,7 +104,7 @@ node plugins/lifecycle/scripts/export.js codex     # ~/.agents/skills, ~/.codex/
 node plugins/lifecycle/scripts/export.js cursor    # ~/.agents/skills, ~/.cursor/agents/*.md, prints rules for User Rules
 node plugins/lifecycle/skills/setup/script.js      # in each project, once (no hooks there)
 ```
-Everything is user-level; nothing is copied into your projects. `git pull` here updates the scripts; re-run export when skills or advisors change.
+Skills, advisors and rules are user-level; setup adds only the project's own memory files (`work-state.md`, `.project-brain/`). `git pull` here updates the scripts; re-run export when skills or advisors change.
 
 ## Project settings (optional): `.ai-workspace/lifecycle.json`
 

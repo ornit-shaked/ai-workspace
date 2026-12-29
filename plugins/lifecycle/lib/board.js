@@ -173,4 +173,14 @@ function append(text, line, header) {
   return `${text}${text.endsWith(eol) ? '' : eol}${oneLine(line)}${eol}`;
 }
 
-module.exports = { apply, prepend, append, parseLine, formatLine, loadBoard, today, TRACKS, MARK, SLUG };
+/** Remove one exact line (e.g. a processed lesson); fails when it isn't there. */
+function dropLine(text, line) {
+  const eol = eolOf(text || '\n');
+  const lines = (text || '').split(/\r?\n/);
+  const i = lines.findIndex((l) => l.trim() === oneLine(line));
+  if (i < 0) fail('line not found');
+  lines.splice(i, 1);
+  return lines.join(eol);
+}
+
+module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, today, TRACKS, MARK, SLUG };
