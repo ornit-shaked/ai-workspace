@@ -24,7 +24,7 @@ All rows above are required in every plugin — treat a missing or renamed one a
 
 Optional, add only if the plugin needs it: extra global-config templates under
 `skills/setup/templates/global/`; extra hook scripts under `hooks/hooks.json` beyond `setup/script.js`;
-`rules/*.md` (listed to agents by the SessionStart hook's `sessionContext`); `skills/setup/hooks.js` (plugin-specific
+`rules/*.md` (listed to agents by the SessionStart hook's `sessionContext`); `scripts/*.js` (zero-dependency CLIs that skills call, so mechanical steps cost no tokens — lifecycle's `ws.js`, `test.js`, `ship.js`); `skills/setup/hooks.js` (plugin-specific
 preInstall/postInstall/contentTransformers); `agents/*.md` (Claude Code subagent definitions).
 
 ## The shared installer contract

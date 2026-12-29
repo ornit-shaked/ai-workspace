@@ -13,7 +13,7 @@
     {
       "name": "lifecycle",
       "source": "./plugins/lifecycle",
-      "description": "Feature lifecycle and project memory — context, state, history, and structured progression from idea to implementation"
+      "description": "Right-sized lifecycle for any coding agent: size-based tracks, advisor agents, one shared board on the default branch, project memory"
     },
     {
       "name": "flutter",

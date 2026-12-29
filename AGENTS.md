@@ -1,6 +1,6 @@
 # ai-workspace Project
 
-A Claude Code / Devin plugin marketplace — memory, feature lifecycle management, and Flutter project scaffolding, installed via the official plugin mechanism.
+A plugin marketplace for Claude Code, Devin, Codex and Cursor — right-sized lifecycle with advisor agents and a shared board, project memory, and Flutter project scaffolding, installed via the official plugin mechanism.
 
 **Agents working on this repo:** Claude Code, Devin. Both read this file directly — there is no separate `CLAUDE.md`; keep all agent-facing instructions here, and keep human-facing overview/usage content in `README.md` instead. Don't split instructions across both files again.
 
@@ -29,6 +29,10 @@ throwaway project instead of installing it here.)
   it has the shared-installer contract, install-tracking rules, locked design principles (global vs
   project scope, hidden-directory conventions), and the full "add a new plugin" checklist. That detail
   isn't repeated here on purpose, since it's only relevant for that kind of task.
+- **lifecycle's flow** is data: `plugins/lifecycle/tracks.json`. After editing it run `npm run flow`
+  (`flow:check` runs in CI). lifecycle's scripts use Node built-ins only — no dependencies.
+- **This repo's own board:** `work-state.md` on `master`, changed only with
+  `node plugins/lifecycle/scripts/ws.js` (never in a branch), like any project using lifecycle 4.
 - **Regenerating the vendored installer copies** after editing `plugins/_shared/installer.js`:
   `npm run sync-shared` (`npm run sync-shared:check` to verify, also runs in CI).
 - **Testing a plugin locally:**

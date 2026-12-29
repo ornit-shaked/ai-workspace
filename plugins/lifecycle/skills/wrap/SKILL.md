@@ -1,31 +1,14 @@
 ---
 name: wrap
-description: Session end - update history and capture learnings
-model: haiku
-triggers:
-  - user
-  - command: /wrap
+description: Use at the end of a session, or when the user says wrap — leave the board and history so the next session (any agent) can continue.
 ---
 
-# /wrap — Session End
+# Wrap
 
-## 1. History
+`L` = `${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}`. All writes go to the default branch through `ws.js`; never edit these files in your branch.
 
-Append to `.project-brain/memory/history.md` (below `---`). Format: `YYYY-MM-DD | topic | outcome` — max 10 words after date. Reverted work → final state only.
-
-## 2. Lessons
-
-For each candidate, answer out loud:
-1. Already fixed this session? → **skip**
-2. Future agent on a different task would go wrong without this? → if no, **skip**
-3. Already written somewhere? → **skip**
-
-All 3 pass → write to `.project-brain/inbox/lessons.md`. One line, max 15 words. Tags: `howto` · `gap` · `candidate` · `correction` · `preference`. Zero lessons is the default.
-
-## 3. Handoff
-
-Rewrite `<!-- brain:current-focus-begin -->` in `work-state.md` (max 60 words): what's in flight, exact next step, blockers. Tick finished tasks in the feature's `tasks.md`/`todo.md`.
-
-## 4. Summary
-
-`Done:` / `Remaining:` / `Lessons:` / `Next:` — keep under 30 seconds.
+1. **Commit** your branch's work in progress (a WIP commit is fine) so another agent can pick it up.
+2. **Board:** `node "$L/scripts/ws.js" next <slug> "<exact next step, blockers>"` (≤25 words). Waiting on O → `ws.js wait <slug> "<question>"`. Giving the item up → `ws.js release <slug>`.
+3. **History:** `node "$L/scripts/ws.js" log "<slug or topic> | <outcome, ≤12 words>"`. Reverted work → final state only.
+4. **Lessons** only when the user asks, or a future agent on a different task would go wrong without it and it isn't written anywhere: `ws.js lesson "<tag> | <≤15 words>"`. Zero is the default.
+5. Tell the user: done / next / waiting on them — three lines at most.

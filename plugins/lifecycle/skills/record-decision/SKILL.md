@@ -1,6 +1,6 @@
 ---
 name: record-decision
-description: Records an already-made decision in the right place and form (ADR, rule, code comment, or nothing). Use when a decision has just been settled and may need recording. Do not use to make, debate, or plan decisions, or to write feature/spec/plan documents.
+description: Records an already-made decision in the right place and form (ADR, rule, code comment, or nothing). Use when a decision has just been settled and may need recording. To make an architectural decision, use `adr`.
 ---
 
 # Record Decision
@@ -24,7 +24,7 @@ If any item is missing or unclear, return the missing items and stop. Never fill
 
    | Destination | When | Policy |
    |---|---|---|
-   | ADR | Passes the 3-part entry test in `policies/adr.md` | `policies/adr.md` |
+   | ADR | Skill `adr` already decided it (research + architect check) | `policies/adr.md` |
    | rule | A constraint or convention agents must follow | `policies/rule.md` |
    | code comment | Rationale tied to a single file or setting | — (recommend only) |
    | none | Nothing worth recording | — |

@@ -1,0 +1,4 @@
+{
+  "files": { "adr": ".wiki/docs/adr" },
+  "tests": { "full": "npm test", "map": [] }
+}

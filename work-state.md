@@ -1,10 +1,24 @@
 # Work State — ai-workspace
 
+## Board
+`[ ]` ready · `[~]` in progress · `[?]` waiting on O · `[x]` done. Written only by `ws.js` on master.
+
+<!-- lifecycle:board-begin -->
+- [~] **mission-router** (feature) — Size-based tracks, advisor agents, shared board: lifecycle 4.0.0 | branch: claude/project-thread-whlm7p | by: claude | since: 2026-12-29 | next: O: review and merge the lifecycle 4.0 PR
+<!-- lifecycle:board-end -->
+
+## Done
+
+<!-- lifecycle:done-begin -->
+<!-- lifecycle:done-end -->
+
+---
+
 ## 🎯 Current Focus
 *What you're working on right now.*
 
 <!-- brain:current-focus-begin -->
-lifecycle 3.0.0 merge (PR #10) awaits review + one real install, then merge. Next: mission-router — Goal, spec, graph.draft.json and flow.html in .features/mission-router/ (stacked on PR #10). Next step: lifecycle:review spec → user approves spec_ok → plan (5 releasable slices, spec §14) → build.
+lifecycle 4.0.0 (mission-router) is in review as one PR. After it merges, this file changes only through `node plugins/lifecycle/scripts/ws.js` on master; see the Board below.
 <!-- brain:current-focus-end -->
 
 ---
@@ -26,7 +40,7 @@ lifecycle 3.0.0 merge (PR #10) awaits review + one real install, then merge. Nex
 | **usage-cost-optimization** - Usage Cost Optimization for Brain/Lifecycle Plugins | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | **flutter-flame-rive-support** - Flame and Rive Support with Profiles | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **lifecycle-v3-merge** - Merge brain into lifecycle v3.0.0 (router Phase 0) | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
-| **mission-router** - Graph-driven tracks (Feature/Task/Patch/Spike), scripts, test-gate, flow viewer | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+| **mission-router** - Size-based tracks, advisors, shared board (lifecycle 4.0.0) — on the Board | ✅ | ✅ | ✅ | ✅ | ✅ | ⬜ |
 <!-- lifecycle:features-end -->
 
 ---
@@ -104,7 +118,6 @@ lifecycle 3.0.0 merge (PR #10) awaits review + one real install, then merge. Nex
 *Manual tasks not tied to a specific feature*
 
 <!-- brain:freeform-begin -->
-- [ ] 🔥 **HIGH PRIORITY:** Review and approve the updated `mission-router` spec (`spec.md`, `graph.draft.json`, `flow.html`) so it can advance to `plan_gen`.
 - [ ] Review plan with external agent for final approval
 - [ ] Set up development environment for plugin implementation
 <!-- brain:freeform-end -->

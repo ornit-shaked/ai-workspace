@@ -1,12 +1,12 @@
-# Goal — mission-router
+# Goal — mission-router (shipped as lifecycle 4.0.0)
 
-Problem:   Every piece of work goes through the same feature → spec → plan flow by hand. A one-line fix costs the same ceremony as a new feature, tests run whenever an agent decides, and simple steps (commit, archive) burn LLM tokens.
-Outcome:   lifecycle runs each mission on a track that fits its size (Feature, Task, Patch, Spike), defined as data in one graph file. Each step has a fixed execution mode, model, skill and test scope. The user can always open an HTML page that shows the flow as it will actually run in their project.
-Done when: 1. `/lifecycle:run <mission>` prints the resolved plan for any item in work-state, and runs it for Patch and Task end to end.
-           2. `.ai-workspace/lifecycle-flow.html` exists after setup and matches graph + project overrides + installed skill sets.
-           3. An agent's direct `flutter test` / `npm test` is blocked; tests run only through test-gate at the scope the step allows.
-Not doing: lesson capture redesign (dream stays off), plugin rename, guard hook on Devin if Devin has no PreToolUse.
-Track:     feature — new public contracts (graph format, scripts, hooks) across every project that installs lifecycle.
+Problem:   Every change ran the same feature → spec → plan ceremony, agents asked O at every gate, and parallel agents in separate worktrees each edited their own work-state.md, so none knew what the others held. Advisor skills were copied and re-explained per project.
+Outcome:   lifecycle sizes each piece of work and runs only that track; advisor agents answer before O is asked; one board on the default branch shows who works on what; the same plugin works from Claude Code, Devin, Codex and Cursor.
+Done when: 1. `route.js <track>` prints each track; `docs/flow.html` is drawn from the same `tracks.json` and CI fails when stale.
+           2. `ws.js start` from two clones on one item: the second fails; board writes never land in a branch (tests).
+           3. Advisors architect, product, qa, reviewer, researcher ship in the plugin and export to Codex and Cursor.
+           4. No hard dependency on superpowers.
+Not doing: a graph interpreter, per-project overrides, skill-set detection, per-step model choice, a hook that blocks test commands, per-task sub-worktrees (see spec §Cut).
+Track:     feature — new public contracts (board format, scripts) for every project that installs lifecycle.
 
-Design: [spec.md](spec.md) · Flow: [flow.html](flow.html) (open in a browser) · Graph data: [graph.draft.json](graph.draft.json)
-Depends on: lifecycle 3.0.0 (brain merged), PR #10.
+Design: [spec.md](spec.md) · Flow: [../../plugins/lifecycle/docs/flow.html](../../plugins/lifecycle/docs/flow.html)

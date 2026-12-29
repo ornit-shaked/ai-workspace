@@ -1,49 +1,24 @@
 ---
 name: write-feature
-description: When the user selects one row from `product-roadmap.md` and asks to write a feature brief (WHAT + WHY + acceptance criteria), invoke this skill. Do NOT use to describe HOW, choose stack, list tasks, or write code.
+description: Use when a feature-track item needs its brief (.features/<slug>/feature.md) — problem, outcome, done-checks, out of scope. Not for HOW, tasks or code.
 ---
 
-# Write Feature
+# Write feature brief
 
-Turn one roadmap row into a **feature brief**: what problem it solves, who it's for, what "done" looks like — WITHOUT any HOW.
+Output: `.features/<slug>/feature.md`, ≤20 lines, on the mission branch.
 
-## Inputs
-- One row from `product-roadmap.md` (id + title + why).
-- (Optional) User elaboration on the problem.
+```
+# <title>
+Problem:   <who hurts and how, 1-3 lines>
+Outcome:   <what is true when it ships>
+Done when: 1. <check a script, test or person can verify>
+           2. …  (1-5 checks)
+Not doing: <explicit boundaries>
+Risk:      <the risk flags that made this a feature, or "size">
+Open:      <questions; each goes to the product advisor before O>
+```
 
-## Output
-- `.features/<id>/feature.md` (content only, NO frontmatter tracking)
-
-## MUST contain
-- Problem statement (1 paragraph).
-- Target user + primary use case.
-- Business value / success metric (1–2 measurable outcomes).
-- Acceptance criteria in Given / When / Then form (≤ 5 rows).
-- Out-of-scope list (what this feature will NOT do).
-- Open questions (if any).
-
-## MUST NOT contain
-- Architecture, stack, libraries, data-model shape, API contract, or file layout (belongs in `write-spec`).
-- Waves, phasing, dependencies between tasks, risks (belongs in the plan, written by `superpowers:writing-plans`).
-- Task list or code (belongs in the plan / implementation).
-- Separate research file (per Kiro rule — fold research inline).
-- Duplicated WHY from `product-roadmap.md` beyond one sentence.
-
-## Success criteria
-- Reader can answer "What, Why, For whom" in ≤ 30 seconds.
-- File ≤ 150 lines.
-- Acceptance criteria are measurable.
-- Out-of-scope is non-empty (forces boundary thinking).
-- No sentence describes implementation.
-
-## Procedure
-1. Read the selected roadmap row.
-2. Ask any missing WHY questions (max 3).
-3. Fill: Problem → User → Value → Acceptance → Out-of-scope → Open questions.
-4. Save to `.features/<id>/feature.md`.
-5. Update `work-state.md`: add feature row to Features table (all approval gates ⬜, status=idea).
-6. Ask user for approval string. Do NOT invoke `write-spec` automatically.
-
-## Handoff
-- Recommended next skill: `review-feature` (before user approval).
-- work-state.md flag to flip after user approval: (feature is now eligible for `write-spec`).
+- No HOW: no architecture, stack, files or tasks (spec and plan own those).
+- Every done-check is measurable. "Works well" is not a check.
+- Missing WHY → ask the `product` advisor; O only for what it can't settle (`ws.js wait`).
+- Then the `reviewer` (`review/checklists.md` § Brief). No separate approval: the brief is approved with the spec.

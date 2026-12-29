@@ -1,151 +1,186 @@
 #!/usr/bin/env node
-
+'use strict';
 /**
- * brain-prime SessionStart hook.
+ * prime — SessionStart digest (no LLM). Prints the board as the default branch has it,
+ * the last history line and the always-on rules (plugin AGENTS.md, with the plugin path
+ * filled in), as hook JSON: systemMessage for the user, additionalContext for the agent.
  *
- * Builds a compact "where are we" digest (~1-2KB) from work-state.md, .features/*
- * and the last history line, then:
- *   - systemMessage       -> shown to the user immediately (costs no context tokens)
- *   - additionalContext   -> injected for the agent (digest only, never full history)
- *
- * Full history stays on disk; read it on demand (grep). Silently does nothing if the
- * brain structure isn't installed yet (setup's own hook step handles first run).
+ * Silent on `resume` (the session already has its context) and for worker sessions
+ * (LIFECYCLE_ROLE=worker or .ai-workspace/role containing "worker").
+ *   run.js [--text]   --text prints plain text (for /lifecycle:prime and hosts without hooks)
  */
-
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
 
-const root = process.cwd();
-const historyPath = path.join(root, '.project-brain', 'memory', 'history.md');
-const instructionsPath = path.join(root, '.project-brain', 'memory', 'instructions.md');
-const workStatePath = path.join(root, 'work-state.md');
-const featuresDir = path.join(root, '.features');
+const pluginRoot = path.resolve(__dirname, '..', '..');
+const asText = process.argv.includes('--text');
 
-if (!fs.existsSync(historyPath)) process.exit(0);
+/** Hook JSON from stdin; gives up after 500 ms so a stdin that never closes can't hold a session start. */
+function hookInput() {
+  if (asText || require('tty').isatty(0)) return Promise.resolve({});
+  return new Promise((resolve) => {
+    let data = '';
+    const done = () => {
+      clearTimeout(timer);
+      process.stdin.pause();
+      try {
+        resolve(JSON.parse(data || '{}'));
+      } catch {
+        resolve({});
+      }
+    };
+    const timer = setTimeout(done, 500);
+    process.stdin.setEncoding('utf-8');
+    process.stdin.on('data', (d) => (data += d));
+    process.stdin.on('end', done);
+    process.stdin.on('error', done);
+  });
+}
 
-const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8').replace(/\r\n/g, '\n') : '');
+function isWorker(root) {
+  if (process.env.LIFECYCLE_ROLE === 'worker') return true;
+  try {
+    return /worker/.test(fs.readFileSync(path.join(root, '.ai-workspace', 'role'), 'utf-8'));
+  } catch {
+    return false;
+  }
+}
+
+function rules() {
+  const text = fs.readFileSync(path.join(pluginRoot, 'AGENTS.md'), 'utf-8').replace(/\r\n/g, '\n');
+  const body = text.slice(text.indexOf('\n## ') + 1); // drop the title block
+  return body.split('${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}').join(pluginRoot).trim();
+}
 
 function lastHistoryLine(content) {
-  const idx = content.indexOf('\n---\n');
-  const body = idx === -1 ? content : content.slice(idx + 5);
+  const idx = content.search(/(^|\n)---\n/);
+  const body = idx === -1 ? content : content.slice(idx).replace(/^\n?---\n/, '');
   const line = body.split('\n').find((l) => /^\d{4}-\d{2}-\d{2} \|/.test(l.trim()));
-  if (!line) return '';
-  const [date, topic, ...rest] = line.split('|').map((s) => s.trim());
-  const outcome = rest.join(' | ');
-  return `${date} | ${topic} | ${outcome.length > 160 ? outcome.slice(0, 157) + '...' : outcome}`;
+  return line ? (line.length > 180 ? line.slice(0, 177) + '...' : line.trim()) : '';
 }
 
-function currentFocus(ws) {
-  const m = ws.match(/<!-- brain:current-focus-begin -->\n([\s\S]*?)\n<!-- brain:current-focus-end -->/);
-  return m ? m[1].trim() : '';
-}
-
-function parseFeatureRows(ws) {
+/** Rows of a pre-4.0 Features table, so older projects keep seeing their open features. */
+function legacyFeatures(ws) {
   const m = ws.match(/<!-- lifecycle:features-begin -->\n([\s\S]*?)\n<!-- lifecycle:features-end -->/);
   if (!m) return [];
-  const rows = m[1].split('\n').filter((l) => l.trim().startsWith('|'));
-  if (rows.length < 3) return [];
-  const header = rows[0].split('|').slice(1, -1).map((s) => s.trim());
-  return rows.slice(2).map((row) => {
-    const cells = row.split('|').slice(1, -1).map((s) => s.trim());
-    const nameMatch = cells[0].match(/\*\*(.+?)\*\*/);
-    if (!nameMatch) return null;
-    const gates = header.slice(1).map((h, i) => ({ name: h, done: cells[i + 1] === '✅' }));
-    return { id: nameMatch[1], gates };
-  }).filter(Boolean);
+  const rows = m[1].split('\n').filter((l) => l.trim().startsWith('|')).slice(2);
+  return rows
+    .map((r) => r.split('|').slice(1, -1).map((s) => s.trim()))
+    .filter((c) => c.length > 1 && /\*\*|[a-z]/.test(c[0]) && !c.slice(1).every((x) => x === '✅'))
+    .map((c) => c[0].replace(/\*\*/g, '').split(' - ')[0].trim())
+    .filter((n) => n && !n.startsWith('('));
 }
 
-function taskProgress(id) {
-  for (const f of ['tasks.md', 'todo.md']) {
-    const text = read(path.join(featuresDir, id, f));
-    if (!text) continue;
-    const items = [...text.matchAll(/^\s*- \[([ xX])\] (.+)$/gm)];
-    if (!items.length) continue;
-    const open = items.filter((i) => i[1] === ' ');
-    return { total: items.length, done: items.length - open.length, next: open[0] ? open[0][2].trim() : null };
-  }
-  return null;
-}
-
-function isClosed(id) {
-  for (const f of ['tasks.md', 'todo.md', 'feature.md']) {
-    const m = read(path.join(featuresDir, id, f)).match(/^status:\s*(\S+)/m);
-    if (m) return /^(done|superseded|deferred|archived)$/i.test(m[1]);
-  }
-  return false;
-}
-
-function nextStep(gates) {
-  const g = gates.find((x) => !x.done);
-  if (!g) return null;
-  const stage = g.name.replace(/_(gen|ok)$/, '');
-  if (g.name.endsWith('_ok')) return `review/approve ${stage}`;
-  return `write ${stage}`;
-}
-
-function staleWarning() {
+function digest(root) {
+  const lines = [];
+  let c = null;
+  let board, cfg;
   try {
-    const wrapTime = fs.statSync(historyPath).mtimeMs;
-    const files = execSync('git status --porcelain', { cwd: root, encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
-      .split('\n').filter(Boolean).map((l) => l.slice(3).trim().replace(/^"|"$/g, ''));
-    const newer = files.filter((f) => {
-      try { return fs.statSync(path.join(root, f)).mtimeMs > wrapTime; } catch { return false; }
-    });
-    return newer.length ? `⚠ ${newer.length} file(s) changed since last /wrap — handoff may be stale.` : '';
+    const { ctx, readShared } = require('../../lib/git');
+    const { loadBoard } = require('../../lib/board');
+    cfg = require('../../lib/config').load(root);
+    c = ctx(root);
+    const ws = readShared(c, cfg.files.board, { fetch: false });
+    board = loadBoard(ws).items.filter(Boolean);
+    const stale = Date.now() - cfg.staleDays * 864e5;
+    const fmt = (i) => {
+      const f = i.fields;
+      const old = f.since && Date.parse(f.since) < stale ? ', stale' : '';
+      return `  ${i.slug} (${i.track})${f.branch ? ` [${f.branch}${f.by ? ', ' + f.by : ''}${old}]` : ''}${f.next ? ' — ' + f.next : ` — ${i.title}`}`;
+    };
+    for (const [mark, label] of [['~', 'In progress'], ['?', 'Waiting on O'], [' ', 'Ready']]) {
+      const g = board.filter((i) => i.mark === mark);
+      if (g.length) lines.push(`${label}:`, ...g.slice(0, 12).map(fmt), ...(g.length > 12 ? [`  … ${g.length - 12} more (ws.js)`] : []));
+    }
+    const legacy = legacyFeatures(ws).filter((n) => !board.some((i) => i.slug === n));
+    if (legacy.length) lines.push(`Older features table (not on the board yet): ${legacy.slice(0, 10).join(', ')}`);
+    const last = lastHistoryLine(readShared(c, cfg.files.history, { fetch: false }));
+    if (last) lines.push(`Last session: ${last}`);
+    if (c.branch && c.branch !== c.base && c.branch !== 'HEAD') {
+      const mine = board.find((i) => i.fields.branch === c.branch);
+      lines.push(mine ? `You are on ${c.branch}: ${mine.slug}.` : `You are on ${c.branch} (not on the board).`);
+    }
+  } catch {
+    board = [];
+  }
+  if (!lines.length) lines.push('Board empty.');
+  const count = (m) => board.filter((i) => i.mark === m).length;
+  return { lines, summary: `lifecycle: ${count('~')} in progress, ${count('?')} waiting on you, ${count(' ')} ready` };
+}
+
+const GOAL_TEMPLATE = path.join(pluginRoot, 'skills', 'setup', 'templates', 'project', '.project-brain', 'goal.md');
+
+/** `Field: value` lines of a goal file; indented lines continue the previous field; placeholder-only values dropped. */
+function goalFields(text) {
+  const fields = [];
+  for (const raw of text.replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+    const line = raw.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '');
+    const m = /^([\p{L}][\p{L}\p{N} _-]{0,29}):\s*(.*)$/u.exec(line.trim());
+    if (m && !/^\s/.test(raw)) fields.push({ name: m[1], value: m[2].trim() });
+    else if (/^\s+\S/.test(raw) && fields.length) fields[fields.length - 1].value += ` ${raw.trim()}`;
+  }
+  return fields.filter((f) => f.value && !/^<[^>]*>$/.test(f.value));
+}
+
+function capBytes(text, max) {
+  if (Buffer.byteLength(text) <= max) return text;
+  let out = text;
+  while (Buffer.byteLength(out) > max - 3) out = out.slice(0, -1);
+  return `${out}...`;
+}
+
+/** The goal file's fields (≤1.5 KB), always with an owner list; a note when fields are missing. */
+function goal(root) {
+  let file = '.project-brain/goal.md';
+  let fields = [];
+  try {
+    file = require('../../lib/config').load(root).files.goal;
+    fields = goalFields(fs.readFileSync(path.join(root, file), 'utf-8'));
+  } catch {
+    // missing file: fall through to the note
+  }
+  const isOwner = (f) => /^owner decides$/i.test(f.name);
+  let owner = fields.find(isOwner);
+  if (!owner) {
+    try {
+      owner = goalFields(fs.readFileSync(GOAL_TEMPLATE, 'utf-8')).find(isOwner);
+    } catch {
+      owner = null;
+    }
+  }
+  const filled = fields.filter((f) => !isOwner(f));
+  const line = (f) => `${f.name}: ${f.value}`;
+  const ownerLine = owner ? `\n${line(owner)}` : '';
+  const note = filled.length < 3
+    ? `\nGoal not filled (${file}). Before the first trade-off or ADR, draft it from the repo (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. Never hold the user's request for it.`
+    : '';
+  return `Goal (${file}):\n${capBytes(filled.map(line).join('\n'), 1536 - Buffer.byteLength(ownerLine))}${ownerLine}${note}`;
+}
+
+/** Learned preferences (instructions.md) without headers and template text, ≤2 KB. */
+function instructions(root) {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(path.join(root, '.project-brain', 'memory', 'instructions.md'), 'utf-8').replace(/\r\n/g, '\n');
   } catch {
     return '';
   }
-}
-
-function loadInstructions() {
-  const raw = read(instructionsPath);
-  if (!raw) return '';
-  // Extract only non-empty lines after the first --- separator, skip section headers with no content
   const idx = raw.indexOf('\n---\n');
-  const body = idx === -1 ? raw : raw.slice(idx + 5);
-  const lines = body.split('\n').filter((l) => {
+  const body = (idx === -1 ? raw : raw.slice(idx + 5)).split('\n').filter((l) => {
     const t = l.trim();
-    // skip empty, separators, section headers followed by description-only text, and template placeholders
-    if (!t || t === '---' || t.startsWith('*')) return false;
-    return true;
-  });
-  if (!lines.length) return '';
-  // Cap at 2KB to prevent bloat
-  const text = lines.join('\n');
-  return text.length > 2048 ? text.slice(0, 2045) + '...' : text;
+    return t && t !== '---' && !t.startsWith('*') && !t.startsWith('#');
+  }).join('\n');
+  return body.length > 2048 ? body.slice(0, 2045) + '...' : body;
 }
 
-const ws = read(workStatePath);
-const focus = currentFocus(ws);
-const last = lastHistoryLine(read(historyPath));
-const instructions = loadInstructions();
-
-const open = [];
-for (const f of parseFeatureRows(ws)) {
-  if (isClosed(f.id)) continue;
-  const progress = taskProgress(f.id);
-  const allGatesDone = f.gates.every((g) => g.done);
-  if (progress && progress.done === progress.total) continue; // fully implemented
-  if (!progress && allGatesDone) continue;
-  const step = progress ? `${progress.done}/${progress.total} tasks -> next: ${progress.next}` : `next: ${nextStep(f.gates)}`;
-  open.push(`  ${f.id}: ${step.length > 140 ? step.slice(0, 137) + '...' : step}`);
-}
-
-const lines = [];
-if (focus) lines.push(`Focus: ${focus}`);
-if (last) lines.push(`Last session: ${last}`);
-if (open.length) lines.push('Open features:', ...open);
-const warn = staleWarning();
-if (warn) lines.push(warn);
-lines.push('Full history: .project-brain/memory/history.md (read on demand). Ask which to continue.');
-
-const digest = lines.join('\n');
-const instructionsBlock = instructions ? `\n\nLearned preferences (instructions.md — apply silently):\n${instructions}` : '';
-const additionalContext = `Project digest (lifecycle plugin). Do NOT re-summarize it unless asked; act on the user's first message, and if they open with no task, offer the open features above.\n\n${digest}${instructionsBlock}`;
-
-console.log(JSON.stringify({
-  systemMessage: `lifecycle loaded\n${digest}`,
-  hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
-}));
-process.exit(0);
+hookInput().then((input) => {
+  const root = process.cwd();
+  if (input.source === 'resume' || isWorker(root)) process.exit(0);
+  const d = digest(root);
+  const prefs = instructions(root);
+  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${goal(root)}\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
+  const out = asText
+    ? context
+    : JSON.stringify({ systemMessage: d.summary, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });
+  process.stdout.write(`${out}\n`, () => process.exit(0));
+});

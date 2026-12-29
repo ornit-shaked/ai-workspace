@@ -8,6 +8,7 @@ Read this file before every task. Use it to recall prior context — what names 
 Format: YYYY-MM-DD | Topic/Ticker | Key outcome or decision | Files created
 
 ---
+2026-12-29 | mission-router | lifecycle 4.0.0: size-based tracks, 5 advisors, board on master via ws.js, Codex/Cursor export
 
 2026-10-04 | flutter-rules-delivery | Plugin rules aren't loaded natively; SessionStart hook now indexes them; Rive test fakes native layer | plugins/flutter/*
 2026-10-03 | flutter-flame-rive-support | Implemented all 31 tasks; Rive fixture authored from RML via Rive CLI; 3 real bugs fixed | plugins/flutter/*, plugins/_shared/installer.js

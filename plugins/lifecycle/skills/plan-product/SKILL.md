@@ -22,7 +22,7 @@ Turn a raw idea into the product-level artifact — `product-roadmap.md`. This i
 ## MUST NOT contain
 - Acceptance criteria (belongs in `write-feature`).
 - Architecture, stack choices, libraries, mockups (belongs in `write-spec`).
-- Waves, phasing, dependencies, risks (belongs in the plan, written by `superpowers:writing-plans`).
+- Waves, phasing, dependencies, risks (belongs in the plan, `write-plan`).
 - Tasks, code, ETAs, calendar dates.
 - Any restatement of content from a downstream artifact.
 
@@ -40,5 +40,4 @@ Turn a raw idea into the product-level artifact — `product-roadmap.md`. This i
 5. Ask the user for approval string. Do NOT invoke any downstream skill.
 
 ## Handoff
-- Recommended next skill: `write-feature` (per feature, when user says "write <id>").
-- work-state.md flag: none at this stage (roadmap is not per-feature-gated).
+- Next: put each row on the board as a ready item when the user picks it: `ws.js add <id> --track <track> --title "<title>"` (skill `run` sizes it).
