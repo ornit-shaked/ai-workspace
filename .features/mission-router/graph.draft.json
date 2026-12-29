@@ -33,7 +33,7 @@
           "label": "Intake",
           "steps": [
             { "id": "request", "title": "new request", "mode": "gate", "model": "you", "reads": [], "writes": [], "why": "From you, a Spike decision, or the Inbox." },
-            { "id": "goal", "title": "write Goal + place", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request", "AGENTS.md size/risk rule"], "writes": [".features/{id}/feature.md (Feature)", "line in Tasks / Patches / Spikes"], "why": "Replaces a separate classify step. No extra model call." },
+            { "id": "goal", "title": "write Goal + place", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request", "AGENTS.md size/risk rule"], "writes": ["master: ready line in the right section", ".features/{id}/feature.md (Feature only, on master before worktree)"], "why": "Replaces a separate classify step. Writes ready status on master. No extra model call." },
             { "id": "lessons", "title": "lessons → dream", "mode": "off", "model": "none", "skill": ["lifecycle:dream"], "reads": [], "writes": [], "why": "Off until lesson capture is redesigned." }
           ]
         }
@@ -49,7 +49,8 @@
           "label": "Define",
           "endsAt": "spec_ok",
           "steps": [
-            { "id": "goal", "title": "Goal", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request"], "writes": [".features/{id}/feature.md"], "why": "≤15 lines. Talks to you." },
+            { "id": "branch", "title": "mission worktree", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": ["mission id"], "writes": [".worktrees/{id}", "master: in-progress + worktree + date"], "why": "First step. Claims the item on master (commit+push). All artefacts live in the worktree from here." },
+            { "id": "goal", "title": "Goal", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request"], "writes": [".features/{id}/feature.md"], "why": "≤15 lines. Written in the worktree. Talks to you." },
             { "id": "scout", "title": "scout", "mode": "sub", "agent": "scout", "model": "sonnet", "skill": ["lifecycle:scout"], "reads": ["repo (read-only)"], "writes": ["returns: touched files, hot files, size"], "why": "Reads a lot, returns ≤10 lines. Confirms the track." },
             { "id": "explore", "title": "explore Q&A", "mode": "main", "model": "session", "skill": [{ "use": "mattpocock:grill-me", "when": "design_given" }, "superpowers:brainstorming", "mattpocock:domain-model", "lifecycle:write-spec"], "reads": ["feature.md", "scout result"], "writes": [".features/{id}/notes.md (transient)"], "why": "Interactive, so it stays in the main agent." },
             { "id": "spec", "title": "write spec", "mode": "sub", "agent": "spec-writer", "model": "opus", "skill": ["mattpocock:to-prd", "superpowers:brainstorming", "lifecycle:write-spec"], "reads": ["feature.md", "notes.md", "scout result"], "writes": [".features/{id}/spec.md"], "loop": { "back": "spec", "with": "spec-writer", "after": "review-spec", "max": 2 }, "why": "The one design doc. Output always redirected to spec.md." },
@@ -72,14 +73,15 @@
           "label": "Build",
           "endsAt": "merge",
           "steps": [
-            { "id": "worktree", "title": "worktrees", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": ["plan.md waves"], "writes": [".worktrees/{id}-{task}", ".ai-workspace/role = worker"], "why": "Deterministic. The role marker makes sessions there skip prime." },
-            { "id": "build", "title": "build tasks", "mode": "sub", "agent": "builder", "model": "sonnet", "parallel": "wave", "background": true, "skill": ["superpowers:subagent-driven-development", "lifecycle:build"], "tddSkill": ["superpowers:test-driven-development", "mattpocock:tdd", "lifecycle:tdd"], "tdd": "rule", "test": "affected", "loop": { "back": "build", "with": "fixer", "max": 3 }, "reads": ["one task of plan.md"], "writes": ["code", "plan.md checkbox"], "why": "One builder per task; tasks in the same wave run in parallel." },
-            { "id": "wave-test", "title": "wave test", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "area", "background": true, "reads": ["changed dirs"], "writes": ["one line"], "why": "After each wave. The agent sees failures only." },
+            { "id": "worktree", "title": "task worktrees", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": ["plan.md waves"], "writes": [".worktrees/{id}-{task}"], "why": "Per-task sub-worktrees branched off the mission branch. One per task in the wave." },
+            { "id": "build", "title": "build tasks", "mode": "sub", "agent": "builder", "model": "sonnet", "isolation": "worktree", "parallel": "wave", "background": true, "skill": ["superpowers:subagent-driven-development", "lifecycle:build"], "tddSkill": ["superpowers:test-driven-development", "mattpocock:tdd", "lifecycle:tdd"], "tdd": "rule", "test": "affected", "loop": { "back": "build", "with": "fixer", "max": 3 }, "reads": ["one task of plan.md"], "writes": ["code"], "why": "Each builder confined to its sub-worktree via isolation: worktree. Returns one line. Same error twice → FAIL immediately. Orchestrator ticks plan.md." },
+            { "id": "merge-tasks", "title": "merge task branches", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": [".worktrees/{id}-{task}"], "writes": ["mission branch"], "why": "Sequential merge of task branches into mission branch. On conflict: fixer sub-agent; if fixer fails, stop and ask." },
+            { "id": "wave-test", "title": "wave test", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "area", "background": true, "reads": ["changed dirs"], "writes": ["one line"], "why": "After each wave. Any final FAIL → don't start next wave, stop and ask. After wave 1 all-pass: direction check, then auto-continue." },
             { "id": "review-code", "title": "code ∥ security review", "mode": "sub", "agent": "reviewer", "model": "sonnet", "parallel": "reviewers", "skill": ["lifecycle:review"], "policy": "code", "alsoOnRisk": { "agent": "security-reviewer", "model": "opus" }, "loop": { "back": "review-code", "with": "fixer", "max": 2 }, "reads": ["diff", "plan.md", "spec.md"], "writes": [".features/{id}/reviews/*.code.review.md"], "why": "Security review only with a risk flag. Only the failed reviewer re-runs." },
             { "id": "full-test", "title": "full + integration", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "full+integration", "background": true, "reads": ["branch"], "writes": ["one line"], "why": "Once, before the PR." },
             { "id": "ship", "title": "ship", "mode": "script", "model": "none", "run": "skills/ship/ship.js", "reads": ["mission", "test summary"], "writes": ["commit", "push", "PR"], "why": "Replaces commit-push-pr. An LLM sees stderr only on failure." },
             { "id": "merge", "title": "merge", "mode": "gate", "model": "you", "gate": "merge", "reads": ["PR"], "writes": ["master"], "why": "Always yours." },
-            { "id": "close", "title": "archive + wrap", "mode": "script", "model": "none", "run": "skills/archive-feature/archive.js", "test": "regression", "reads": ["Features row"], "writes": ["Completed row", "history line"], "why": "Row move is deterministic. Regression runs once per session after merges." }
+            { "id": "close", "title": "archive + wrap", "mode": "script", "model": "none", "run": "skills/archive-feature/archive.js", "test": "regression", "reads": ["Features row"], "writes": ["master: done", "Completed row", "history line"], "why": "Row move + status done on master is deterministic. Regression runs once per session after merges." }
           ]
         }
       ]
@@ -94,14 +96,15 @@
           "label": "One session",
           "endsAt": "merge",
           "steps": [
-            { "id": "goal", "title": "Goal line", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request"], "writes": ["line in Tasks"], "why": "Usually already written at intake." },
-            { "id": "scout", "title": "scout + steps", "mode": "sub", "agent": "scout", "model": "sonnet", "skill": ["lifecycle:scout"], "reads": ["repo"], "writes": ["3–8 step checkboxes under the line"], "why": "Warns when the size crosses into Feature." },
-            { "id": "build", "title": "build", "mode": "sub", "agent": "builder", "model": "sonnet", "skill": ["superpowers:executing-plans", "lifecycle:build"], "tddSkill": ["superpowers:test-driven-development", "mattpocock:tdd", "lifecycle:tdd"], "tdd": "rule", "test": "affected", "loop": { "back": "build", "with": "fixer", "max": 3 }, "reads": ["steps"], "writes": ["code", "step ticks"], "why": "TDD only for bugs and logic paths." },
-            { "id": "full-test", "title": "full suite", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "full", "background": true, "reads": ["branch"], "writes": ["one line"], "why": "Once." },
-            { "id": "review", "title": "review", "mode": "sub", "agent": "reviewer", "model": "sonnet", "skill": ["lifecycle:review"], "policy": "code", "loop": { "back": "review", "with": "fixer", "max": 2 }, "reads": ["diff", "steps"], "writes": ["verdict"], "why": "Against the steps, not a spec." },
+            { "id": "branch", "title": "mission worktree", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": ["mission id"], "writes": [".worktrees/{slug}", "master: in-progress + worktree + date"], "why": "First step. Claims item on master (commit+push). Creates branch + worktree." },
+            { "id": "goal", "title": "Goal line", "mode": "main", "model": "session", "skill": ["lifecycle:write-goal"], "reads": ["request"], "writes": ["mission-state.md"], "why": "Usually already written at intake. Now writes to worktree's mission-state.md." },
+            { "id": "scout", "title": "scout + steps", "mode": "sub", "agent": "scout", "model": "sonnet", "skill": ["lifecycle:scout"], "reads": ["repo"], "writes": ["mission-state.md (3–8 step checkboxes)"], "why": "Warns when the size crosses into Feature. Steps written to mission-state.md in worktree." },
+            { "id": "build", "title": "build", "mode": "sub", "agent": "builder", "model": "sonnet", "skill": ["superpowers:executing-plans", "lifecycle:build"], "tddSkill": ["superpowers:test-driven-development", "mattpocock:tdd", "lifecycle:tdd"], "tdd": "rule", "test": "affected", "loop": { "back": "build", "with": "fixer", "max": 3 }, "reads": ["mission-state.md steps"], "writes": ["code"], "why": "TDD only for bugs and logic paths. Returns one line; orchestrator ticks mission-state.md." },
+            { "id": "review", "title": "review", "mode": "sub", "agent": "reviewer", "model": "sonnet", "skill": ["lifecycle:review"], "policy": "code", "loop": { "back": "review", "with": "fixer", "max": 2 }, "reads": ["diff", "mission-state.md steps"], "writes": ["verdict"], "why": "Review before full-test: fixer changes must be tested." },
+            { "id": "full-test", "title": "full suite", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "full", "background": true, "reads": ["branch"], "writes": ["one line"], "why": "After review + fixes, so fixer changes are included." },
             { "id": "ship", "title": "ship", "mode": "script", "model": "none", "run": "skills/ship/ship.js", "reads": ["mission"], "writes": ["commit", "push", "PR"], "why": "Deterministic." },
             { "id": "merge", "title": "merge", "mode": "gate", "model": "you", "gate": "merge", "reads": ["PR"], "writes": ["master"], "why": "Yours." },
-            { "id": "close", "title": "tick + wrap", "mode": "script", "model": "none", "run": "skills/wrap/wrap.js", "reads": ["Tasks line"], "writes": ["line → history"], "why": "Mechanical." }
+            { "id": "close", "title": "done + wrap", "mode": "script", "model": "none", "run": "skills/wrap/wrap.js", "reads": ["mission-state.md"], "writes": ["master: done", "history line"], "why": "Sets master status to done. Mechanical." }
           ]
         }
       ]
@@ -116,11 +119,12 @@
           "label": "One session (or one batch)",
           "endsAt": "merge",
           "steps": [
-            { "id": "fix", "title": "fix", "mode": "main", "model": "session", "skill": ["lifecycle:build"], "tdd": "bug-only", "test": "affected", "loop": { "back": "fix", "with": "self", "max": 2 }, "reads": ["Patches line"], "writes": ["code"], "why": "No sub-agent: for a small change a cold context re-reads more than it saves." },
+            { "id": "branch", "title": "mission worktree", "mode": "script", "model": "none", "run": "skills/run/worktree.js", "reads": ["mission id"], "writes": [".worktrees/{slug}", "master: in-progress + worktree + date"], "why": "First step. Claims item on master (commit+push). Creates branch + worktree." },
+            { "id": "fix", "title": "fix", "mode": "main", "model": "session", "skill": ["lifecycle:build"], "tdd": "bug-only", "test": "affected", "loop": { "back": "fix", "with": "self", "max": 2 }, "reads": ["mission-state.md"], "writes": ["code"], "why": "No sub-agent: for a small change a cold context re-reads more than it saves." },
             { "id": "test", "title": "affected tests", "mode": "script", "model": "none", "run": "skills/test-gate/test-gate.js", "test": "affected", "testOnHotFile": "full", "reads": ["changed files"], "writes": ["one line"], "why": "Full suite only if a hot file changed." },
             { "id": "ship", "title": "ship", "mode": "script", "model": "none", "run": "skills/ship/ship.js", "reads": ["mission"], "writes": ["commit", "push", "PR"], "why": "Deterministic." },
             { "id": "merge", "title": "merge", "mode": "gate", "model": "you", "gate": "merge", "reads": ["PR"], "writes": ["master"], "why": "Yours." },
-            { "id": "close", "title": "tick", "mode": "script", "model": "none", "run": "skills/wrap/wrap.js", "reads": ["Patches line"], "writes": ["history line"], "why": "No LLM at all." }
+            { "id": "close", "title": "done + wrap", "mode": "script", "model": "none", "run": "skills/wrap/wrap.js", "reads": ["mission-state.md"], "writes": ["master: done", "history line"], "why": "Sets master status to done. No LLM at all." }
           ]
         }
       ]
