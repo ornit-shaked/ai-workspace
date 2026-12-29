@@ -24,7 +24,7 @@ If any item is missing or unclear, return the missing items and stop. Never fill
 
    | Destination | When | Policy |
    |---|---|---|
-   | ADR | Passes the 3-part entry test in `policies/adr.md` | `policies/adr.md` |
+   | ADR | Skill `adr` already decided it (research + architect check) | `policies/adr.md` |
    | rule | A constraint or convention agents must follow | `policies/rule.md` |
    | code comment | Rationale tied to a single file or setting | — (recommend only) |
    | none | Nothing worth recording | — |

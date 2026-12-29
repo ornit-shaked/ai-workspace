@@ -11,7 +11,7 @@ All three true, else it is not an ADR (use a rule, a spec line, a code comment, 
 Qualifies: architectural shape; integration between parts; technology with lock-in (database, auth, deploy target — not every library); boundaries and ownership; deliberate deviations from the obvious path or a project rule; constraints not visible in code; non-obvious rejected alternatives.
 
 ## Format
-`docs/adr/NNNN-slug.md`, next number. ≤15 lines; one line per field; omit a field with nothing to say.
+In `files.adr` (default `docs/adr/`), following the folder's existing naming, else `NNNN-slug.md`; next number. ≤15 lines; one line per field; omit a field with nothing to say.
 
 ```md
 # NNNN — <the decision as a short sentence>

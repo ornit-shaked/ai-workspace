@@ -142,7 +142,7 @@ Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisor
 
 | | Context cost |
 |---|---|
-| Session start | goal + board + rules, < 4 KB |
+| Session start | goal (≤1.5 KB) + board + rules: about 3-5 KB |
 | Skill list | one description per skill (~13 lines) |
 | Patch | `run` + `engineering` + the patch checklist; no sub-agents |
 | Task | + `qa` and `reviewer` sub-agents (fresh contexts, a few lines back) |

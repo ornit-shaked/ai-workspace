@@ -198,21 +198,29 @@ test('prime: silent on resume and for workers; prints board and rules otherwise'
   assert.match(out.systemMessage, /0 in progress, 0 waiting on you, 1 ready/);
   assert.match(out.hookSpecificOutput.additionalContext, /Ready:\n {2}p1 \(task\)/);
   assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
-  assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 4096, 'digest stays small');
-  assert.match(out.hookSpecificOutput.additionalContext, /No goal file/);
+  assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 5120, 'digest stays small');
+  assert.match(out.hookSpecificOutput.additionalContext, /Goal not filled/);
   fs.mkdirSync(path.join(a, '.project-brain'), { recursive: true });
   fs.copyFileSync(path.join(L, 'skills/setup/templates/project/.project-brain/goal.md'), path.join(a, '.project-brain/goal.md'));
-  assert.match(JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext, /goal\.md\) is empty\. Draft it from what the repo/);
-  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), '# Goal\n\nPurpose: a shop\nLifetime: years\nOwner decides: money\n');
+  const empty = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
+  assert.match(empty, /Owner decides: money or paid services/, 'default owner list even when empty');
+  assert.match(empty, /Goal not filled .* Never hold the user's request for it/);
+  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), '# Goal\r\n\r\n- **Purpose:** a shop\r\n  for kids\r\nLifetime: years\r\nRuns on: web\r\nPriorities: p95 < 200ms\r\nConstraints: <budget>\r\nOwner decides: money\r\n');
   const ctxt = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  assert.match(ctxt, /Goal \(\.project-brain\/goal\.md\):\nPurpose: a shop\nLifetime: years\nOwner decides: money/);
+  assert.match(ctxt, /Goal \(\.project-brain\/goal\.md\):\nPurpose: a shop for kids\nLifetime: years\nRuns on: web\nPriorities: p95 < 200ms\nOwner decides: money\n/);
+  assert.ok(!/Goal not filled|Constraints/.test(ctxt));
+  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), `Purpose: ${'מטרה ארוכה '.repeat(400)}\nLifetime: years\nRuns on: web\n`);
+  const big = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
+  const goalPart = big.slice(big.indexOf('Goal ('), big.indexOf('\n\n', big.indexOf('Goal (')));
+  assert.ok(Buffer.byteLength(goalPart) < 1700, `goal capped in bytes (${Buffer.byteLength(goalPart)})`);
+  assert.ok(Buffer.byteLength(big) < 5120, `digest ${Buffer.byteLength(big)} bytes`);
 });
 
 test('setup installs the goal file, and the ADR format the adr skill points to exists', () => {
   const m = require(path.join(L, 'skills/setup/manifest.json'));
   assert.ok(m.project_files.some((f) => f.target === '.project-brain/goal.md'));
   const adr = fs.readFileSync(path.join(L, 'skills/adr/SKILL.md'), 'utf-8');
-  assert.match(adr, /record-decision\/policies\/adr\.md/);
+  assert.match(adr, /`record-decision` skill.s `policies\/adr\.md`/);
   assert.match(fs.readFileSync(path.join(L, 'skills/record-decision/policies/adr.md'), 'utf-8'), /Decided-by: agent \| O/);
 });
 

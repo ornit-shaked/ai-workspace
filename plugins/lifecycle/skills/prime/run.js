@@ -108,20 +108,52 @@ function digest(root) {
   return { lines, summary: `lifecycle: ${count('~')} in progress, ${count('?')} waiting on you, ${count(' ')} ready` };
 }
 
-/** The project's goal file (purpose, priorities, owner list), or a note to write it first. ≤1.5 KB. */
+const GOAL_TEMPLATE = path.join(pluginRoot, 'skills', 'setup', 'templates', 'project', '.project-brain', 'goal.md');
+
+/** `Field: value` lines of a goal file; indented lines continue the previous field; placeholder-only values dropped. */
+function goalFields(text) {
+  const fields = [];
+  for (const raw of text.replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+    const line = raw.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '');
+    const m = /^([\p{L}][\p{L}\p{N} _-]{0,29}):\s*(.*)$/u.exec(line.trim());
+    if (m && !/^\s/.test(raw)) fields.push({ name: m[1], value: m[2].trim() });
+    else if (/^\s+\S/.test(raw) && fields.length) fields[fields.length - 1].value += ` ${raw.trim()}`;
+  }
+  return fields.filter((f) => f.value && !/^<[^>]*>$/.test(f.value));
+}
+
+function capBytes(text, max) {
+  if (Buffer.byteLength(text) <= max) return text;
+  let out = text;
+  while (Buffer.byteLength(out) > max - 3) out = out.slice(0, -1);
+  return `${out}...`;
+}
+
+/** The goal file's fields (≤1.5 KB), always with an owner list; a note when fields are missing. */
 function goal(root) {
   let file = '.project-brain/goal.md';
+  let fields = [];
   try {
     file = require('../../lib/config').load(root).files.goal;
-    const raw = fs.readFileSync(path.join(root, file), 'utf-8').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
-    const body = raw.split('\n').filter((l) => /^[A-Z][\w ]*:/.test(l.trim())).join('\n');
-    if (!body || /<[^>]+>/.test(body)) {
-      return `Goal (${file}) is empty. Draft it from what the repo already says (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. A new project starts there, then its founding ADRs (skill adr).`;
-    }
-    return `Goal (${file}):\n${body.length > 1536 ? body.slice(0, 1533) + '...' : body}`;
+    fields = goalFields(fs.readFileSync(path.join(root, file), 'utf-8'));
   } catch {
-    return `No goal file (${file}). Before a trade-off, draft it from the repo and ask O only for what's missing.`;
+    // missing file: fall through to the note
   }
+  const isOwner = (f) => /^owner decides$/i.test(f.name);
+  let owner = fields.find(isOwner);
+  if (!owner) {
+    try {
+      owner = goalFields(fs.readFileSync(GOAL_TEMPLATE, 'utf-8')).find(isOwner);
+    } catch {
+      owner = null;
+    }
+  }
+  const filled = fields.filter((f) => !isOwner(f));
+  const lines = [...filled, ...(owner ? [owner] : [])].map((f) => `${f.name}: ${f.value}`);
+  const note = filled.length < 3
+    ? `\nGoal not filled (${file}). Before the first trade-off or ADR, draft it from the repo (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. Never hold the user's request for it.`
+    : '';
+  return `Goal (${file}):\n${capBytes(lines.join('\n'), 1536)}${note}`;
 }
 
 /** Learned preferences (instructions.md) without headers and template text, ≤2 KB. */
