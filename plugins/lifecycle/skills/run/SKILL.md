@@ -15,7 +15,7 @@ description: Use at the start of any piece of work (bug, change, feature, questi
 
 ## Asking instead of stopping
 Before asking O anything, ask the advisor that owns it, as a sub-agent with fresh context (Claude/Devin/Cursor: the agent by name; Codex: spawn the custom agent; no sub-agents: answer it yourself in a separate pass using only that advisor's file and sources):
-- `architect` — where it belongs, contracts, ADRs, spec/plan approval
+- `architect` — where it belongs, contracts, spec/plan/ADR approval (decisions themselves: skill `adr`)
 - `product` — scope, priority, taste, "is this inside the goal"
 - `qa` — what to test, is it done
 - `reviewer` — finished work, by someone who didn't write it
@@ -23,7 +23,7 @@ Before asking O anything, ask the advisor that owns it, as a sub-agent with fres
 
 Log the answer with the work: `decision: <one line> (<advisor>, <source>)` in the commit or spec.
 
-**Only O decides:** a public contract or API change she didn't ask for, a new or changed ADR, a new dependency or paid service, money, anything public, deleting user data, merging to the default branch, and any question no advisor's sources settle. Put it on the board with `ws.js wait` and carry on with the parts that don't depend on it. When she answers a standing question, record it once: `ws.js decide "<area> | <decision>"`.
+**Only O decides:** what the goal file lists under "Owner decides" (default: money or paid services, anything public, deleting user data, security or privacy of user data, superseding her decisions, changing the goal), merging, and any question no advisor's sources settle. ADRs follow the escalation rule in skill `adr`. Put an owner question on the board with `ws.js wait` and carry on with the parts that don't depend on it. When she answers a standing question, record it once: `ws.js decide "<area> | <decision>"`.
 
 ## Cost rules
 - Patch: no sub-agents, no documents. Task: no documents. Feature: brief, spec, plan in `.features/<slug>/`.

@@ -1,6 +1,6 @@
 ---
 name: record-decision
-description: Records an already-made decision in the right place and form (ADR, rule, code comment, or nothing). Use when a decision has just been settled and may need recording. Do not use to make, debate, or plan decisions, or to write feature/spec/plan documents.
+description: Records an already-made decision in the right place and form (ADR, rule, code comment, or nothing). Use when a decision has just been settled and may need recording. To make an architectural decision, use `adr`.
 ---
 
 # Record Decision

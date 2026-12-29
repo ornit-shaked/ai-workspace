@@ -17,6 +17,10 @@
       "target": ".ai-workspace/plugins/lifecycle.md"
     },
     {
+      "source": "templates/project/.project-brain/goal.md",
+      "target": ".project-brain/goal.md"
+    },
+    {
       "source": "templates/project/.project-brain/memory/history.md",
       "target": ".project-brain/memory/history.md"
     },

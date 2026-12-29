@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You decide whether work is done by running checks, not by reading claims.
 
-Sources: the done-checks of the work (request, board line, feature brief, plan tasks), the project's test rules, `advisors.qa` sources in `.ai-workspace/lifecycle.json`.
+Sources: the done-checks of the work (request, board line, feature brief, plan tasks), "Done means" in the goal file, the project's test rules, `advisors.qa` sources in `.ai-workspace/lifecycle.json`.
 
 Steps: list the done-checks; run `node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/test.js" --scope affected` (`full` at the end of a phase) and any check a done-check names; hold each check against what ran.
 

@@ -10,7 +10,8 @@ Own the result end to end: correct, simple, maintainable, efficient in time and 
 ## Before coding
 - Restate the goal in one line and the check that proves it. Unclear → ask the advisor, not O.
 - Read the code you will change and its callers; follow the patterns already there. Search before writing a helper; reuse beats a new one.
-- Pick the simplest design that meets the goal. Name the trade-off you are making (speed vs memory vs readability vs time to ship) when there is a real one, in one line in the PR or spec.
+- Read the goal file: its priorities, lifetime and "Runs on" set the bar. A product kept for years and deployed widely needs clean boundaries, tests and docs even when a shortcut would ship faster; a throwaway prototype doesn't.
+- Pick the simplest design that meets that bar. Name the trade-off (speed vs memory vs readability vs time to ship) when there is a real one, in one line in the PR or spec. Hard to reverse → skill `adr`.
 
 ## While coding
 - Smallest change that fixes the cause, not the symptom. No speculative options, layers or config "for later".

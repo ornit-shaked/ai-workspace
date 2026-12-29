@@ -24,11 +24,12 @@ Right-sized process for any coding agent: small work stays cheap, big work gets 
  you merge ─ the board marks it done
 ```
 
-Three ideas carry it:
+Four ideas carry it:
 
 1. **The size picks the track.** A one-line bug never pays for a spec, sub-agents or a reviewer. Only the chosen track's steps load (`route.js <track>` prints ~10 lines).
 2. **Advisors answer before you are asked.** Read-only agents with fresh context answer from the repo's own sources. You get only what they can't settle, or what only you may decide.
 3. **One board, on the default branch.** Every agent, in every worktree or machine, reads and writes the same `work-state.md` on `master`/`main`, so nobody takes work someone else holds.
+4. **The goal and the ADRs carry the intent.** `.project-brain/goal.md` says what good means here (lifetime, priorities, where it runs, what only you decide); agents optimise for that, not for speed alone. Architectural decisions are agent-owned ADRs, written with evidence and checked by the architect, so the next agent knows why.
 
 ## The board (`work-state.md` on the default branch)
 
@@ -55,21 +56,33 @@ The same rule covers `.project-brain/memory/history.md`, `decisions.md` and `.pr
 
 | Advisor | Ask it | Approves |
 |---|---|---|
-| `architect` | where code belongs, contracts, ADRs | specs and plans that change no contract, ADR, dependency or paid service |
+| `architect` | where code belongs, contracts, whether it needs an ADR | specs, plans and ADRs written by another agent, unless the owner rule applies |
 | `product` | scope, priority, taste, "is this inside the goal" | — |
 | `qa` | what to test, is it done (runs the checks) | done / gaps |
 | `reviewer` | finished work it didn't write | BROKEN / OK, via skill `review` |
 | `researcher` | one evidence question (spikes) | — |
 
-All read-only except that `qa` and `reviewer` may run read-only commands. Generic sources (ADRs, `AGENTS.md`/`CLAUDE.md`, rule folders, owner decisions, roadmap, board) plus any project sources you list in `.ai-workspace/lifecycle.json`.
+All read-only except that `qa` and `reviewer` may run read-only commands. Generic sources (goal file, ADRs, `AGENTS.md`/`CLAUDE.md`, rule folders, owner decisions, roadmap, board) plus any project sources you list in `.ai-workspace/lifecycle.json`.
 
-**Only you decide:** a public contract you didn't ask for, an ADR, a new dependency or paid service, money, anything public, deleting user data, merging, and questions no advisor's sources settle. Those go on the board as `[?]` and the agent carries on with the rest.
+**Only you decide:** what the goal file lists under "Owner decides" (default: money or paid services, anything public, deleting user data, security or privacy of user data, superseding your decisions, changing the goal), merging, and questions no advisor's sources settle. Those go on the board as `[?]` and the agent carries on with the rest.
+
+## Goal and ADRs
+
+| When | What happens |
+|---|---|
+| New project | The agent drafts `.project-brain/goal.md` with you (purpose, lifetime, runs on, priorities, constraints, done means, owner list), then writes 3-8 founding ADRs from it. |
+| Existing project | The agent drafts the goal from the repo (README, vision, AGENTS.md, ADRs) and asks you only what's missing. Existing ADRs bind. |
+| An architectural question | Skill `adr`: existing ADRs first → gate (hard to reverse, surprising, real trade-off) → research (≥2 options, evidence, counter-argument, revisit-if) → short ADR → the architect checks it → accepted. |
+| It goes to you only when | it contradicts a decision marked `Decided-by: O` (older ADRs count as yours), conflicts with the goal file, is on its owner list, or two options stay tied on the project's priorities after research and the check. Then it waits as `proposed` and work continues around it. |
+
+ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/adr/`, or `files.adr` in `.ai-workspace/lifecycle.json`.
 
 ## Skills
 
 | Skill | Use |
 |---|---|
 | `run` | size the work, claim it, follow its track, ask advisors |
+| `adr` | architectural decisions and founding ADRs: look first, gate, research, write, check |
 | `engineering` | senior-engineer checklist: trade-offs, refactor or not, performance, tests, scope |
 | `write-feature` · `write-spec` · `write-plan` | the feature track's three documents in `.features/<slug>/` |
 | `review` (+ `checklists.md`) | independent review, BROKEN/OK |
@@ -119,7 +132,7 @@ Skills, advisors and rules are user-level; setup adds only the project's own mem
     "product": { "sources": ["wiki/vision.md", "studio/content/**/owner-notes.md"] },
     "qa": { "sources": [".claude/rules/test-purpose.md"] }
   },
-  "files": { "decisions": "docs/owner-decisions.md" },
+  "files": { "decisions": "docs/owner-decisions.md", "adr": "docs/adr", "goal": "wiki/goal.md" },
   "staleDays": 7
 }
 ```
@@ -129,7 +142,7 @@ Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisor
 
 | | Context cost |
 |---|---|
-| Session start | digest + rules, < 4 KB |
+| Session start | goal + board + rules, < 4 KB |
 | Skill list | one description per skill (~13 lines) |
 | Patch | `run` + `engineering` + the patch checklist; no sub-agents |
 | Task | + `qa` and `reviewer` sub-agents (fresh contexts, a few lines back) |

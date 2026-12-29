@@ -9,6 +9,8 @@ const DEFAULTS = {
     history: '.project-brain/memory/history.md',
     decisions: '.project-brain/memory/decisions.md',
     lessons: '.project-brain/inbox/lessons.md',
+    goal: '.project-brain/goal.md',
+    adr: 'docs/adr',
   },
   staleDays: 7,
   tests: null,

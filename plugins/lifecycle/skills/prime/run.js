@@ -108,6 +108,22 @@ function digest(root) {
   return { lines, summary: `lifecycle: ${count('~')} in progress, ${count('?')} waiting on you, ${count(' ')} ready` };
 }
 
+/** The project's goal file (purpose, priorities, owner list), or a note to write it first. ≤1.5 KB. */
+function goal(root) {
+  let file = '.project-brain/goal.md';
+  try {
+    file = require('../../lib/config').load(root).files.goal;
+    const raw = fs.readFileSync(path.join(root, file), 'utf-8').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
+    const body = raw.split('\n').filter((l) => /^[A-Z][\w ]*:/.test(l.trim())).join('\n');
+    if (!body || /<[^>]+>/.test(body)) {
+      return `Goal (${file}) is empty. Draft it from what the repo already says (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. A new project starts there, then its founding ADRs (skill adr).`;
+    }
+    return `Goal (${file}):\n${body.length > 1536 ? body.slice(0, 1533) + '...' : body}`;
+  } catch {
+    return `No goal file (${file}). Before a trade-off, draft it from the repo and ask O only for what's missing.`;
+  }
+}
+
 /** Learned preferences (instructions.md) without headers and template text, ≤2 KB. */
 function instructions(root) {
   let raw = '';
@@ -129,7 +145,7 @@ hookInput().then((input) => {
   if (input.source === 'resume' || isWorker(root)) process.exit(0);
   const d = digest(root);
   const prefs = instructions(root);
-  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
+  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${goal(root)}\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
   const out = asText
     ? context
     : JSON.stringify({ systemMessage: d.summary, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });

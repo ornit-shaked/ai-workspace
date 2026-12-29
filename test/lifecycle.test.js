@@ -199,6 +199,21 @@ test('prime: silent on resume and for workers; prints board and rules otherwise'
   assert.match(out.hookSpecificOutput.additionalContext, /Ready:\n {2}p1 \(task\)/);
   assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
   assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 4096, 'digest stays small');
+  assert.match(out.hookSpecificOutput.additionalContext, /No goal file/);
+  fs.mkdirSync(path.join(a, '.project-brain'), { recursive: true });
+  fs.copyFileSync(path.join(L, 'skills/setup/templates/project/.project-brain/goal.md'), path.join(a, '.project-brain/goal.md'));
+  assert.match(JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext, /goal\.md\) is empty\. Draft it from what the repo/);
+  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), '# Goal\n\nPurpose: a shop\nLifetime: years\nOwner decides: money\n');
+  const ctxt = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctxt, /Goal \(\.project-brain\/goal\.md\):\nPurpose: a shop\nLifetime: years\nOwner decides: money/);
+});
+
+test('setup installs the goal file, and the ADR format the adr skill points to exists', () => {
+  const m = require(path.join(L, 'skills/setup/manifest.json'));
+  assert.ok(m.project_files.some((f) => f.target === '.project-brain/goal.md'));
+  const adr = fs.readFileSync(path.join(L, 'skills/adr/SKILL.md'), 'utf-8');
+  assert.match(adr, /record-decision\/policies\/adr\.md/);
+  assert.match(fs.readFileSync(path.join(L, 'skills/record-decision/policies/adr.md'), 'utf-8'), /Decided-by: agent \| O/);
 });
 
 test('export: writes user-level skills and advisors with absolute script paths', () => {

@@ -1,13 +1,15 @@
 # Upgrading to lifecycle 4.0
 
-`claude plugin update lifecycle` (or reinstall on Devin). Setup adds `.project-brain/memory/decisions.md` on the next session and replaces an unedited 3.x `.features/AGENTS.md`. Nothing else in your project moves.
+`claude plugin update lifecycle` (or reinstall on Devin). Setup adds `.project-brain/goal.md` (empty template) and `.project-brain/memory/decisions.md` on the next session and replaces an unedited 3.x `.features/AGENTS.md`. Nothing else in your project moves. The first agent that needs a trade-off drafts the goal from your repo and asks you only what's missing.
 
 ## What changed
 
 | 3.x | 4.0 |
 |---|---|
 | Same flow for every change | Size picks a track: patch, task, feature, spike (skill `run`) |
-| Gates flipped by you in `work-state.md` | `architect` advisor approves specs and plans; you decide only what `run` lists |
+| Gates flipped by you in `work-state.md` | `architect` advisor approves specs and plans; you decide only the goal file's "Owner decides" list |
+| ADRs written when someone remembers | Agent-owned ADRs (skill `adr`): look first, gate, evidence, architect check; to you only by its escalation rule. Existing ADRs without `Decided-by` count as yours |
+| No written goal | `.project-brain/goal.md`: purpose, lifetime, priorities, constraints, owner list — printed every session |
 | Each branch edits its own `work-state.md` | One board on the default branch, written only by `scripts/ws.js` |
 | Features table with gate columns | Board lines `- [~] **slug** (track) — title \| branch … \| next …` |
 | `commit-push-pr`, `archive-feature` | `ship` (`scripts/ship.js`); done when the PR merges (`ws.js sync`) |

@@ -5,7 +5,7 @@ description: Use when a feature-track item has its brief and needs the design sp
 
 # Write spec
 
-Input: `.features/<slug>/feature.md`, the code it touches, the repo's ADRs and rules. Output: `.features/<slug>/spec.md`, ≤300 lines. Scale it to the feature: a section with nothing to say is left out.
+Input: `.features/<slug>/feature.md`, the goal file, the code it touches, the repo's ADRs and rules. Output: `.features/<slug>/spec.md`, ≤300 lines. Scale it to the feature: a section with nothing to say is left out.
 
 ## Contains
 - **Design:** components, responsibilities, data flow (ASCII is fine). Where each piece lives and why there.
@@ -14,7 +14,8 @@ Input: `.features/<slug>/feature.md`, the code it touches, the repo's ADRs and r
 - **Requirements:** functional (each testable) and the non-functional ones that matter here: latency, memory, cost, security, offline, accessibility. Numbers where a number decides the design.
 - **Edge cases and errors:** what can fail, what the user or caller sees.
 - **Test seams:** where the behaviour is checked; prefer existing seams to new ones.
-- **Decisions:** each with its one-line reason and the option it beat. A decision that future work must follow → `record-decision` after approval.
+- **Decisions:** each with its one-line reason and the option it beat. One that passes the ADR gate → an ADR (skill `adr`), linked from here.
+- **Goal fit:** which goal-file priorities and constraints shaped the design.
 
 ## Rules
 - Facts you can look up (code, docs) are yours to find, never questions for O.
