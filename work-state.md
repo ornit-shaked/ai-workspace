@@ -104,6 +104,7 @@ lifecycle 3.0.0 merge (PR #10) awaits review + one real install, then merge. Nex
 *Manual tasks not tied to a specific feature*
 
 <!-- brain:freeform-begin -->
+- [ ] 🔥 **HIGH PRIORITY:** Review and approve the updated `mission-router` spec (`spec.md`, `graph.draft.json`, `flow.html`) so it can advance to `plan_gen`.
 - [ ] Review plan with external agent for final approval
 - [ ] Set up development environment for plugin implementation
 <!-- brain:freeform-end -->
