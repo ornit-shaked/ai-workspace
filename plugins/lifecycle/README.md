@@ -1,150 +1,136 @@
 # Lifecycle Plugin
 
-Feature lifecycle management — from raw idea to shipped code.
+Right-sized process for any coding agent: small work stays cheap, big work gets reviewed, agents ask advisor agents instead of you, and every agent sees who works on what.
 
-**Version:** 3.0.0 • **License:** MIT • **Requires:** [`obra/superpowers`](https://github.com/obra/superpowers) (auto-installed)
+**Version:** 4.0.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
 
-> **3.0.0 includes the former `brain` plugin** (project memory, `prime`, `wrap`, `dream`, `record-decision`, `commit-push-pr`). Upgrading from `brain` + `lifecycle` 2.x: see [UPGRADE-3.0.md](UPGRADE-3.0.md).
+**See the flow:** open [docs/flow.html](docs/flow.html) in a browser (offline, one file). It is drawn from [tracks.json](tracks.json), the same file the agents follow.
 
 ---
 
-## The Flow
+## How it works
 
 ```
- ┌─────────────────────────────────────────────────────────────┐
- │  PRODUCT LEVEL                                              │
- │                                                             │
- │  Raw idea ──→ product-roadmap.md ──→ Backlog                │
- │               (plan-product)         (work-state.md)        │
- └───────────────────────┬─────────────────────────────────────┘
-                         │ write-feature promotes one idea
- ┌───────────────────────▼─────────────────────────────────────┐
- │  FEATURE LEVEL                                              │
- │                                                             │
- │  ① write-feature ──→ feature.md                             │
- │  ② review ──→ feature.review.md                             │
- │  ③ user approves                                            │
- │                         ┌──────────────────────────┐        │
- │  ④ brainstorming ·····→ │ brainstorm.md (optional) │        │
- │                         └──────────────────────────┘        │
- │  ⑤ write-spec ──→ spec.md ──→ spec_gen ✅                   │
- │  ⑥ review ──→ spec.review.md                               │
- │  ⑦ user approves ──→ spec_ok ✅                              │
- │                                                             │
- │  ⑧ writing-plans ──→ plan.md ──→ plan_gen ✅                 │
- │  ⑨ review ──→ plan.review.md                               │
- │  ⑩ user approves ──→ plan_ok ✅                              │
- │                                                             │
- │  ⑪ executing-plans / subagent-driven-development            │
- │  ⑫ review ──→ reviews/*.code.review.md                     │
- │                                                             │
- │  ⑬ archive-feature ──→ moved to Completed                   │
- └─────────────────────────────────────────────────────────────┘
+ session start ─ prime: board from the default branch + always-on rules (no LLM)
+      │
+ size the work ─ skill `run` + the size rule
+      │
+      ├─ Spike    a question      → research (parallel researchers) → decision → new items
+      ├─ Patch    ≤3 files        → claim → fix → affected tests → read diff → PR
+      ├─ Task     ≤10 files       → claim → build → qa → independent review → full tests → PR
+      └─ Feature  bigger / risky  → claim → brief → spec → review → architect approves
+                                    → plan → review → architect approves → build → qa → review → PR
+      │
+ you merge ─ the board marks it done
 ```
 
----
+Three ideas carry it:
 
-## Steps
+1. **The size picks the track.** A one-line bug never pays for a spec, sub-agents or a reviewer. Only the chosen track's steps load (`route.js <track>` prints ~10 lines).
+2. **Advisors answer before you are asked.** Read-only agents with fresh context answer from the repo's own sources. You get only what they can't settle, or what only you may decide.
+3. **One board, on the default branch.** Every agent, in every worktree or machine, reads and writes the same `work-state.md` on `master`/`main`, so nobody takes work someone else holds.
 
-| # | Step | Skill | Source | What it does | Output | Gate |
-|---|------|-------|--------|-------------|--------|------|
-| 0 | Setup | `lifecycle:setup` | Custom | Install work-state.md, .features/ dir, .features/AGENTS.md | `work-state.md`, `.features/AGENTS.md` | — |
-| 1 | Product roadmap | `lifecycle:plan-product` | Custom | Turn raw idea into prioritized feature candidates with one-line WHY each | `product-roadmap.md` | — |
-| — | Backlog | — | Manual | Raw ideas not yet promoted to features. Live in work-state.md backlog section. | `work-state.md` | — |
-| 2 | Feature brief | `lifecycle:write-feature` | Custom | Problem, user, value, acceptance criteria, out-of-scope. Adds feature row to work-state.md. | `.features/<id>/feature.md` | — |
-| 3 | Review feature | `lifecycle:review` | Custom | Audit feature.md against feature-review policy | `.features/<id>/feature.review.md` | — |
-| 4 | Approve feature | — | User | User reads review, approves | — | — |
-| 5 | Design exploration | `superpowers:brainstorming` | Upstream | **Optional, not a gate.** Interactive Q&A when design is open/contested. Skip when feature.md is clear enough. | `.features/<id>/brainstorm.md` | — |
-| 6 | Design spec | `lifecycle:write-spec` | Custom | Architecture, contracts (internal + external with signatures), data model, edge cases, NFRs, design decisions | `.features/<id>/spec.md` | `spec_gen` |
-| 7 | Review spec | `lifecycle:review` | Custom | Audit spec.md against spec-review policy | `.features/<id>/spec.review.md` | — |
-| 8 | Approve spec | — | User | User reads review, approves | — | `spec_ok` |
-| 9 | Implementation plan | `superpowers:writing-plans` | Upstream | Bite-sized checkbox tasks, file-structure section, interfaces block. Output redirected to `.features/<id>/plan.md` by `.features/AGENTS.md`. | `.features/<id>/plan.md` | `plan_gen` |
-| 10 | Review plan | `lifecycle:review` | Custom | Audit plan against plan-review policy: spec coverage, task granularity, dependency cycles, DoD verifiability | `.features/<id>/plan.review.md` | — |
-| 11 | Approve plan | — | User | User reads review, approves. Feature enters implementation. | — | `plan_ok` |
-| 12 | Implementation | `superpowers:executing-plans` | Upstream | Execute tasks from plan.md. **Default mode.** Use `subagent-driven-development` only for multi-module parallel work. | Code changes | — |
-| 13 | Code review | `lifecycle:review` | Custom | Audit code diff against code-review policy: spec + task DoD from plan.md | `.features/<id>/reviews/<task>.code.review.md` | — |
-| 14 | Archive | `lifecycle:archive-feature` | Custom | Move feature to Completed in work-state.md. Requires `plan_ok = ✅`. | `work-state.md` updated | — |
-
----
-
-## Artifacts Per Feature
+## The board (`work-state.md` on the default branch)
 
 ```
-.features/<id>/
-├── feature.md          WHAT + WHY           (step 2, custom)        permanent
-├── spec.md             HOW                  (step 6, custom)        permanent
-├── plan.md             WHAT TO DO + tasks   (step 9, upstream)      permanent
-├── brainstorm.md       Design exploration   (step 5, upstream)      deleted after spec_ok
-├── feature.review.md   Review output        (step 3, custom)        deleted after approval
-├── spec.review.md      Review output        (step 7, custom)        deleted after spec_ok
-├── plan.review.md      Review output        (step 10, custom)       deleted after plan_ok
-└── reviews/            Code review outputs  (step 13, custom)       deleted after merge
+- [~] **fix-login** (patch) — Login fails on Safari | branch: fix-login | by: claude | since: 2026-12-29 | next: write repro test
+- [?] **pricing** (feature) — Annual plans | branch: pricing | by: codex | since: 2026-12-28 | next: O: annual discount 15% or 20%?
+- [ ] **dark-mode** (task) — Dark theme for settings
 ```
+`[ ]` ready · `[~]` in progress · `[?]` waiting on you (O) · `[x]` done (moved to Done).
 
-Review files and brainstorm.md are **transient** — deleted once the corresponding `_ok` gate is set. The gate in work-state.md is the permanent record that review happened.
+`scripts/ws.js` is the only writer. It commits straight onto the default branch with git plumbing (no checkout, no merge) and a compare-and-swap push, retrying on the new tip when another agent wrote first. A branch never edits these files, so PRs never conflict on them. Without a remote it works the same on local branches, since all worktrees share refs.
 
----
+| Command | Does |
+|---|---|
+| `ws.js` | the board as the default branch has it now (fetches, finishes merged items) |
+| `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new); opens `.worktrees/<slug>`, or keeps your current branch |
+| `ws.js next <slug> "…"` · `wait <slug> "…"` | progress note · question for you |
+| `ws.js pr`, `release`, `done`, `sync` | record PR · give back · finish · finish what merged |
+| `ws.js log` · `decide` · `lesson` | history line · your standing decision · lesson inbox |
 
-## Gates
+The same rule covers `.project-brain/memory/history.md`, `decisions.md` and `.project-brain/inbox/lessons.md`.
 
-Tracked in `work-state.md` inside `<!-- lifecycle:features-begin/end -->` fences.
+## Advisors (`agents/`)
 
-| Gate | Set when | Requires user approval |
-|------|----------|----------------------|
-| `spec_gen` | spec.md created | No |
-| `spec_ok` | spec reviewed and approved | Yes |
-| `plan_gen` | plan.md created | No |
-| `plan_ok` | plan reviewed and approved | Yes |
+| Advisor | Ask it | Approves |
+|---|---|---|
+| `architect` | where code belongs, contracts, ADRs | specs and plans that change no contract, ADR, dependency or paid service |
+| `product` | scope, priority, taste, "is this inside the goal" | — |
+| `qa` | what to test, is it done (runs the checks) | done / gaps |
+| `reviewer` | finished work it didn't write | BROKEN / OK, via skill `review` |
+| `researcher` | one evidence question (spikes) | — |
 
-`_gen` = artifact exists. `_ok` = user approved after review. Nothing advances without user approval.
+All read-only except that `qa` and `reviewer` may run read-only commands. Generic sources (ADRs, `AGENTS.md`/`CLAUDE.md`, rule folders, owner decisions, roadmap, board) plus any project sources you list in `.ai-workspace/lifecycle.json`.
 
----
+**Only you decide:** a public contract you didn't ask for, an ADR, a new dependency or paid service, money, anything public, deleting user data, merging, and questions no advisor's sources settle. Those go on the board as `[?]` and the agent carries on with the rest.
 
-## Runtime Conventions
+## Skills
 
-Defined in `.features/AGENTS.md` (installed by setup, loaded automatically when agents work on feature files):
-- Output-path overrides (superpowers writes to `.features/<id>/` instead of its default locations)
-- Gate prerequisites (spec before plan, never skip)
-- work-state.md fence rules (write only inside comment fences, never advance `_ok` gates)
-- Execution mode selection (executing-plans by default, subagent-driven-development for multi-module)
-- Brainstorming trigger rules (when to use, when to skip)
+| Skill | Use |
+|---|---|
+| `run` | size the work, claim it, follow its track, ask advisors |
+| `engineering` | senior-engineer checklist: trade-offs, refactor or not, performance, tests, scope |
+| `write-feature` · `write-spec` · `write-plan` | the feature track's three documents in `.features/<slug>/` |
+| `review` (+ `checklists.md`) | independent review, BROKEN/OK |
+| `ship` | commit, push, PR, PR on the board |
+| `prime` · `wrap` | session digest · leave the board and history for the next agent |
+| `record-decision` · `plan-product` · `dream` | ADR or rule · roadmap · route lessons (opt-in) |
+| `setup` | creates the project files (runs by itself on hosts with hooks) |
 
----
+## Scripts (no LLM tokens)
 
-## Project Memory
+| Script | Does |
+|---|---|
+| `scripts/ws.js` | the board and shared memory (above) |
+| `scripts/route.js [track]` | size rule, or one track as a checklist |
+| `scripts/test.js --scope affected\|full` | tests at the step's scope; one line on green, failing lines on red, full log under `.git/lifecycle/test-runs/` |
+| `scripts/ship.js` | push, open or reuse the PR (`gh`), record it on the board |
+| `scripts/flow.js` | redraw `docs/flow.html` from `tracks.json` |
+| `scripts/export.js` | install skills, advisors and rules for Codex / Cursor |
 
-Formerly the `brain` plugin. Keeps context across sessions.
+## Install
 
-| Skill | When | What it does |
-|-------|------|-------------|
-| `prime` | Session start (runs automatically after setup) | Digest of Current Focus, last session, open features + next step, stale-handoff warning |
-| `wrap` | Session end | Appends to `history.md`, captures lessons, rewrites Current Focus |
-| `dream` | When the inbox has lessons | Routes lessons to runbooks, instructions, rules or backlog |
-| `record-decision` | After a decision is made | Records it as an ADR, a rule, a code comment, or nothing |
-| `commit-push-pr` | Ready to ship | Commit, push, open a PR |
-
-Installed files:
-- `.project-brain/memory/history.md`, `.project-brain/memory/instructions.md`
-- `.project-brain/inbox/lessons.md`, `.project-brain/runbooks/`
-- `work-state.md` (shared with the feature flow below)
-- Global config: `about-me.md`, `CLAUDE.md` in the agent config directory (skipped if present)
-
----
-
-## Installation
-
-Plugin system handles installation automatically. `obra/superpowers` is declared as a hard dependency and auto-installed alongside this plugin.
-
+**Claude Code**
 ```bash
-# In a consuming project:
-claude plugin marketplace add <path-to-this-repo>
+claude plugin marketplace add https://github.com/ornit-shaked/ai-workspace
 claude plugin install lifecycle@ornit-workspace
-/lifecycle:setup
 ```
+**Devin:** `devin plugins install "https://github.com/ornit-shaked/ai-workspace.git#plugins/lifecycle"` (advisors run in Devin CLI/Desktop; cloud runs the rest).
 
-## Sources
+**Codex / Cursor:** clone this repo once, then
+```bash
+node plugins/lifecycle/scripts/export.js codex     # ~/.agents/skills, ~/.codex/agents/*.toml, rules in ~/.codex/AGENTS.md
+node plugins/lifecycle/scripts/export.js cursor    # ~/.agents/skills, ~/.cursor/agents/*.md, prints rules for User Rules
+node plugins/lifecycle/skills/setup/script.js      # in each project, once (no hooks there)
+```
+Everything is user-level; nothing is copied into your projects. `git pull` here updates the scripts; re-run export when skills or advisors change.
 
-- Kiro's feature lifecycle methodology
-- Spec Kit patterns
-- Boris's backlog management
-- [obra/superpowers](https://github.com/obra/superpowers) — upstream planning, execution, and code review
+## Project settings (optional): `.ai-workspace/lifecycle.json`
+
+```json
+{
+  "tests": {
+    "affected": "flutter test {tests}",
+    "full": "bash tool/verify.sh full",
+    "map": [["^lib/(.*)\\.dart$", "test/$1_test.dart"]]
+  },
+  "advisors": {
+    "product": { "sources": ["wiki/vision.md", "studio/content/**/owner-notes.md"] },
+    "qa": { "sources": [".claude/rules/test-purpose.md"] }
+  },
+  "files": { "decisions": "docs/owner-decisions.md" },
+  "staleDays": 7
+}
+```
+Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisors`, advisors use the generic sources.
+
+## What it costs per session
+
+| | Context cost |
+|---|---|
+| Session start | digest + rules, < 4 KB |
+| Skill list | one description per skill (~13 lines) |
+| Patch | `run` + `engineering` + the patch checklist; no sub-agents |
+| Task | + `qa` and `reviewer` sub-agents (fresh contexts, a few lines back) |
+| Feature | + three documents, two reviews, two approvals |

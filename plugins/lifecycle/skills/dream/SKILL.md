@@ -11,6 +11,8 @@ Process captured lessons from `.project-brain/inbox/lessons.md` and route each t
 
 ## Overview
 
+Run it on its own branch (skill `run`, patch track): routed edits ship as one PR; board items go through `ws.js add`.
+
 A workflow that classifies lessons using a routing matrix, presents proposals for approval, applies approved changes, and archives processed lessons. Converts unstructured inbox entries into actionable preferences, rules, or backlog items.
 
 ## When to Use
@@ -31,8 +33,8 @@ A workflow that classifies lessons using a routing matrix, presents proposals fo
 | Recurring procedure (how to run/build/deploy/test) | `.project-brain/runbooks/<slug>.md` | Create runbook |
 | Soft preference, correction, behavioral fix | `instructions.md` | Diff |
 | Missing knowledge, project-specific rule | `CLAUDE.md` | Diff |
-| Idea, not actionable | `work-state.md` (Backlog section) | Route |
-| Candidate artifact (command, skill, hook, rule, standard) | `work-state.md` (Backlog section) | Recommend |
+| Idea, not actionable | board: `ws.js add <slug> --track <t> --title "…"` | Route |
+| Candidate artifact (command, skill, hook, rule, standard) | board: `ws.js add` | Recommend |
 | Documentation: WHAT/HOW to use (for humans) | `README.md` (root or scoped) | Route |
 | Documentation: HOW to work (for agents) | `CLAUDE.md` (root or scoped) | Route |
 | Documentation: WHY decision made | `record-decision` skill (applies 3-part ADR filter) | Delegate |

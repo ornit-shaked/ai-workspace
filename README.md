@@ -1,6 +1,6 @@
 # AI Workspace
 
-A Claude Code / Devin plugin marketplace — memory, feature lifecycle management, and Flutter project scaffolding, installed via the official plugin mechanism.
+A plugin marketplace for Claude Code and Devin (Codex and Cursor via an export script) — a right-sized lifecycle with advisor agents and one shared board, project memory, and Flutter project scaffolding.
 
 ## Quick Start
 
@@ -40,7 +40,7 @@ Each plugin auto-installs its extra gap that not supported by official plugin on
 
 | Plugin | Purpose | Key Skills | Docs |
 |--------|---------|-------------|------|
-| **lifecycle** | Feature lifecycle + project memory | `/lifecycle:prime`, `/lifecycle:wrap`, `/lifecycle:dream`, `/lifecycle:commit-push-pr`, `/lifecycle:plan-product`, `/lifecycle:write-feature`, `/lifecycle:write-spec`, `/lifecycle:review`, `/lifecycle:archive-feature` | [README](plugins/lifecycle/README.md) |
+| **lifecycle** | Size-based tracks (patch/task/feature/spike), advisor agents, shared board on the default branch, project memory | `/lifecycle:run`, `/lifecycle:engineering`, `/lifecycle:ship`, `/lifecycle:review`, `/lifecycle:wrap` · [flow](plugins/lifecycle/docs/flow.html) | [README](plugins/lifecycle/README.md) |
 | **flutter** | Flutter project bootstrap | Bloc/Cubit, Freezed, flavors, ADRs, folder structure | [README](plugins/flutter/README.md) |
 
 `brain` was merged into `lifecycle` 3.0.0. Upgrading: [UPGRADE-3.0.md](plugins/lifecycle/UPGRADE-3.0.md).
@@ -50,19 +50,17 @@ Each plugin auto-installs its extra gap that not supported by official plugin on
 ## What Each Plugin Does
 
 ### lifecycle
-**Manages:** Memory, learning, session management, features, backlog, PRs, task tracking
-**Installs:** Global AI config + `.project-brain/` + `work-state.md` + `.features/`
-**Skills:** `prime`, `wrap`, `dream`, `record-decision`, `commit-push-pr`, `plan-product`, `write-feature`, `write-spec`, `review`, `archive-feature`, `setup`
+**Manages:** how work runs (tracks sized to the change), who decides (advisor agents before you), who works on what (one board on the default branch), project memory.
+**Installs:** `work-state.md`, `.project-brain/` (history, instructions, owner decisions, lessons), `.features/`.
 
 **You get:**
-- Cross-session memory (`history.md`, `instructions.md`) and a session start/end workflow
-- Lesson capture inbox → `dream` skill routes to permanent destinations
-- Feature lifecycle: product planning → idea → spec → plan → tasks → done
-- Backlog for ideas not yet promoted to features
-- PR tracking linked to features
-- Boolean state tracking (spec_gen/spec_ok, plan_gen/plan_ok, todo_gen/todo_ok)
+- A one-line bug runs as a patch: no documents, no sub-agents, affected tests only. A feature gets brief → spec → plan, each reviewed and approved by the `architect` advisor.
+- Advisors `architect`, `product`, `qa`, `reviewer`, `researcher`; you get only the decisions that are yours.
+- `ws.js`: claim, progress, questions for you and PRs on one board every agent and worktree sees.
+- Scripts for the mechanical steps (board, tests at a scope, PR) — no tokens.
+- Codex and Cursor support through `scripts/export.js`.
 
-**[Read more →](plugins/lifecycle/README.md)**
+**[Read more →](plugins/lifecycle/README.md)** · **[See the flow →](plugins/lifecycle/docs/flow.html)**
 
 ---
 
@@ -88,10 +86,9 @@ Each plugin auto-installs its extra gap that not supported by official plugin on
 |------|-----------|---------|
 | **Memory** | ✅ | — |
 | **Learning** | ✅ | — |
-| **Features** | ✅ | — |
-| **Backlog** | ✅ | — |
+| **Tracks & advisors** | ✅ | — |
+| **Shared board** | ✅ | — |
 | **PRs** | ✅ | — |
-| **Tasks** | ✅ | — |
 | **Bootstrap** | — | ✅ |
 
 ---
@@ -103,8 +100,8 @@ Each plugin auto-installs its extra gap that not supported by official plugin on
 Each plugin writes `.ai-workspace/plugins/<name>.md` on first install — this is what `setup` checks to avoid reinstalling every session.
 
 **2. Start using skills:**
-- `/lifecycle:prime` — Session start (also runs automatically; summarizes `work-state.md`, including
-  suggested next steps per feature)
+- `/lifecycle:prime` — Session start (also runs automatically): the board, last session, rules
+- `/lifecycle:run` — size a piece of work and follow its track
 - `/lifecycle:wrap` — Session end
 
 See each plugin's README for detailed usage.

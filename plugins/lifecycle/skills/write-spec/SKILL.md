@@ -1,54 +1,23 @@
 ---
 name: write-spec
-description: When `.features/<id>/feature.md` is approved and the user asks to write the design spec (HOW), invoke this skill. Do NOT restate WHY, list tasks, or write executable code.
+description: Use when a feature-track item has its brief and needs the design spec (.features/<slug>/spec.md) — contracts, data, edge cases, trade-offs, test seams. Not for WHY, tasks or code.
 ---
 
-# Write Spec
+# Write spec
 
-Turn an approved feature into a **design spec**: architecture, contracts, data model, edge cases, non-functional requirements — WITHOUT tasks or code.
+Input: `.features/<slug>/feature.md`, the code it touches, the repo's ADRs and rules. Output: `.features/<slug>/spec.md`, ≤300 lines. Scale it to the feature: a section with nothing to say is left out.
 
-## Inputs
-- Approved `.features/<id>/feature.md`
-- (Optional) Project conventions from CLAUDE.md / AGENTS.md
-- (Optional) Existing related specs to align with
+## Contains
+- **Design:** components, responsibilities, data flow (ASCII is fine). Where each piece lives and why there.
+- **Contracts:** every public surface touched (API, CLI, schema, file format, event) with its exact shape; internal interfaces with signatures. Mark each as new, changed (compatible?) or unchanged.
+- **Data:** models, storage, migrations and how they roll back.
+- **Requirements:** functional (each testable) and the non-functional ones that matter here: latency, memory, cost, security, offline, accessibility. Numbers where a number decides the design.
+- **Edge cases and errors:** what can fail, what the user or caller sees.
+- **Test seams:** where the behaviour is checked; prefer existing seams to new ones.
+- **Decisions:** each with its one-line reason and the option it beat. A decision that future work must follow → `record-decision` after approval.
 
-## Output
-- `.features/<id>/spec.md` (content only, NO frontmatter tracking)
-
-## MUST contain
-- Architecture: components + responsibilities + data flow (ASCII diagram acceptable).
-- External contracts: API / CLI / UI surface with request-response shape.
-- Internal contracts: interfaces / classes / modules with signatures.
-- Data model / schemas / storage decisions.
-- Edge cases + error paths.
-- Non-functional requirements that apply (perf, security, i18n, telemetry).
-- Cross-feature dependencies.
-- Design decisions each with 1-line rationale (ADR-lite).
-
-## MUST NOT contain
-- Restatement of WHY / problem / user (already in `feature.md` — link, don't copy).
-- Ordered task list (belongs in the plan, written by `superpowers:writing-plans`).
-- Strategic waves or phasing (belongs in the plan).
-- Executable code beyond signatures / very short pseudo-code.
-- Separate research file — inline what's needed.
-- Duplicate acceptance criteria (link back to `feature.md`).
-
-## Success criteria
-- A senior engineer can implement from `spec.md` alone (with `feature.md` for context) without asking design questions.
-- Every acceptance criterion in `feature.md` maps to at least one component here.
-- Every design decision has a rationale.
-- File ≤ 400 lines.
-
-## Procedure
-1. Load `feature.md`. Verify user approval.
-2. Draft architecture + data flow.
-3. Define external + internal contracts.
-4. Model data.
-5. Enumerate edge cases + non-functional constraints.
-6. List design decisions with rationale.
-7. Save `spec.md`. Update `work-state.md`: set `spec_gen = ✅`.
-8. Ask user for approval string. On approval, set `spec_ok = ✅` in work-state.md.
-
-## Handoff
-- Recommended next skill: `review-spec` (before user approval).
-- work-state.md flag to flip after user approval: `spec_ok`.
+## Rules
+- Facts you can look up (code, docs) are yours to find, never questions for O.
+- Link to the brief; don't restate it. No task lists (plan owns them), no code beyond signatures.
+- A design question → `architect` advisor; scope → `product`.
+- Then the `reviewer` (spec policy), then the `architect` approves (`ws.js next <slug> "spec approved by architect"`) unless the spec needs O (see `run`).

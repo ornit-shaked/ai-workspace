@@ -1,7 +1,7 @@
 {
   "name": "lifecycle",
-  "version": "3.0.0",
-  "description": "Feature lifecycle and project memory — context, state, history, and structured progression from idea to implementation",
+  "version": "4.0.0",
+  "description": "Right-sized lifecycle for any coding agent: size-based tracks, advisor agents instead of questions to you, and one shared board on the default branch",
   "author": {
     "name": "Ornit Shaked",
     "url": "https://github.com/ornit-shaked"
@@ -10,20 +10,13 @@
   "repository": "https://github.com/ornit-shaked/ai-workspace",
   "license": "MIT",
   "keywords": [
-    "feature-lifecycle",
-    "spec",
-    "plan",
-    "review",
-    "product-management",
-    "superpowers",
+    "lifecycle",
+    "router",
+    "advisors",
+    "work-state",
+    "worktrees",
     "memory",
-    "history",
-    "second-brain"
-  ],
-  "dependencies": [
-    {
-      "name": "superpowers",
-      "marketplace": "claude-plugins-official"
-    }
+    "review",
+    "portable"
   ]
 }

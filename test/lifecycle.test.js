@@ -1,0 +1,231 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const L = path.join(__dirname, '..', 'plugins', 'lifecycle');
+const board = require(path.join(L, 'lib', 'board.js'));
+
+const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', LIFECYCLE_AGENT: 'test', CLAUDECODE: '' };
+delete env.NODE_TEST_CONTEXT;
+const git = (cwd, ...a) => execFileSync('git', a, { cwd, env, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const run = (cwd, script, ...a) => spawnSync(process.execPath, [path.join(L, script), ...a], { cwd, env, encoding: 'utf-8' });
+const ws = (cwd, ...a) => run(cwd, 'scripts/ws.js', ...a);
+
+/** A bare "remote" with two clones, like two machines or two agents. */
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
+  git(dir, 'init', '-q', '--bare', '-b', 'master', 'remote.git');
+  git(dir, 'clone', '-q', 'remote.git', 'a');
+  const a = path.join(dir, 'a');
+  fs.writeFileSync(path.join(a, 'work-state.md'), '# Work State\n');
+  git(a, 'add', '.');
+  git(a, 'commit', '-qm', 'init');
+  git(a, 'push', '-q', 'origin', 'master');
+  git(dir, 'clone', '-q', 'remote.git', 'b');
+  return { dir, a, b: path.join(dir, 'b') };
+}
+const remoteFile = (repo, f) => (git(repo, 'fetch', '-q', 'origin'), git(repo, 'show', `origin/master:${f}`));
+
+test('board: add, start, next, wait, pr, done round-trip and keeps CRLF', () => {
+  let t = '# WS\r\n';
+  t = board.apply(t, 'add', { slug: 'x', track: 'task', title: 'Do | x' });
+  assert.match(t, /- \[ \] \*\*x\*\* \(task\) — Do \/ x\r\n/);
+  t = board.apply(t, 'start', { slug: 'x', branch: 'x', by: 'claude', date: '2026-12-29' });
+  t = board.apply(t, 'next', { slug: 'x', text: 'tests' });
+  t = board.apply(t, 'wait', { slug: 'x', text: 'which?' });
+  assert.match(t, /\[\?\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| by: claude \| since: 2026-12-29 \| next: O: which\?/);
+  t = board.apply(t, 'pr', { slug: 'x', text: '#3' });
+  t = board.apply(t, 'done', { slug: 'x', date: '2026-12-30' });
+  assert.ok(!/\r?\n- \[\?\]/.test(t));
+  assert.match(t, /<!-- lifecycle:done-begin -->\r\n- \[x\] \*\*x\*\* \(task\) — Do \/ x \| pr: #3 \| done: 2026-12-30\r\n/);
+  assert.ok(!/[^\r]\n/.test(t), 'only CRLF line endings');
+});
+
+test('board: a held item cannot be claimed by another branch; bad input fails', () => {
+  let t = board.apply('', 'start', { slug: 'y', track: 'patch', title: 'Y', branch: 'y', by: 'a' });
+  assert.throws(() => board.apply(t, 'start', { slug: 'y', branch: 'y', by: 'b' }), /taken/);
+  assert.doesNotThrow(() => board.apply(t, 'start', { slug: 'y', branch: 'y', by: 'a', here: true }));
+  assert.throws(() => board.apply(t, 'add', { slug: 'Bad Slug', track: 'task', title: 't' }), /bad slug/);
+  assert.throws(() => board.apply(t, 'add', { slug: 'z', track: 'epic', title: 't' }), /track/);
+  t = board.apply(t, 'release', { slug: 'y' });
+  assert.match(t, /- \[ \] \*\*y\*\* \(patch\) — Y\n/);
+});
+
+test('board: lines it does not understand stay in the fence', () => {
+  const t0 = '<!-- lifecycle:board-begin -->\nsome note\n<!-- lifecycle:board-end -->\n';
+  const t = board.apply(t0, 'add', { slug: 'n', track: 'spike', title: 'Q' });
+  assert.match(t, /some note/);
+  assert.match(t, /\*\*n\*\* \(spike\)/);
+});
+
+test('ws: claims land on the remote default branch and a second agent cannot take the same item', () => {
+  const { a, b } = setup();
+  assert.strictEqual(ws(a, 'add', 'feat-x', '--track', 'feature', '--title', 'X').status, 0);
+  const r1 = ws(a, 'start', 'feat-x');
+  assert.strictEqual(r1.status, 0, r1.stderr);
+  assert.ok(fs.existsSync(path.join(a, '.worktrees', 'feat-x')), 'worktree created');
+  assert.strictEqual(git(path.join(a, '.worktrees', 'feat-x'), 'branch', '--show-current'), 'feat-x');
+  assert.match(remoteFile(a, 'work-state.md'), /\[~\] \*\*feat-x\*\* \(feature\) — X \| branch: feat-x \| by: test/);
+  const r2 = ws(b, 'start', 'feat-x');
+  assert.notStrictEqual(r2.status, 0);
+  assert.match(r2.stderr, /taken/);
+  assert.strictEqual(git(a, 'status', '--porcelain'), '', 'main checkout stays clean (fast-forwarded)');
+  assert.match(fs.readFileSync(path.join(a, 'work-state.md'), 'utf-8'), /feat-x/);
+});
+
+test('ws: a stale local view retries on the new remote tip instead of overwriting it', () => {
+  const { a, b } = setup();
+  ws(b, 'add', 'one', '--track', 'task', '--title', 'One'); // b has not seen anything from a
+  assert.strictEqual(ws(a, 'add', 'two', '--track', 'task', '--title', 'Two').status, 0);
+  const r = ws(b, 'add', 'three', '--track', 'patch', '--title', 'Three');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const t = remoteFile(a, 'work-state.md');
+  for (const s of ['one', 'two', 'three']) assert.match(t, new RegExp(`\\*\\*${s}\\*\\*`));
+});
+
+test('ws: inside a branch it claims that branch, writes memory, and never touches the branch', () => {
+  const { a } = setup();
+  git(a, 'checkout', '-q', '-b', 'my-branch');
+  const r = ws(a, 'start', 'fix-1', '--track', 'patch', '--title', 'Fix one');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /work on branch my-branch here/);
+  assert.strictEqual(ws(a, 'log', 'fix-1 | fixed it').status, 0);
+  assert.strictEqual(ws(a, 'decide', 'process | Every change starts from master').status, 0);
+  assert.strictEqual(ws(a, 'lesson', 'howto | run tests with test.js').status, 0);
+  assert.match(remoteFile(a, '.project-brain/memory/history.md'), /---\n\d{4}-\d{2}-\d{2} \| fix-1 \| fixed it$/);
+  assert.match(remoteFile(a, '.project-brain/memory/decisions.md'), /\| process \| Every change starts from master$/);
+  assert.match(remoteFile(a, '.project-brain/inbox/lessons.md'), /howto \| run tests/);
+  assert.strictEqual(git(a, 'log', '--oneline', 'master..my-branch'), '', 'branch has no board commits');
+  assert.strictEqual(git(a, 'status', '--porcelain'), '');
+});
+
+test('ws: sync finishes an item whose branch was merged', () => {
+  const { a } = setup();
+  ws(a, 'start', 'm', '--track', 'patch', '--title', 'M', '--no-worktree', '--branch', 'm');
+  git(a, 'fetch', '-q', 'origin');
+  git(a, 'checkout', '-q', '-b', 'm', 'origin/master');
+  fs.writeFileSync(path.join(a, 'f.txt'), 'x\n');
+  git(a, 'add', 'f.txt');
+  git(a, 'commit', '-qm', 'f');
+  git(a, 'push', '-q', 'origin', 'm');
+  ws(a, 'pr', 'm', 'local-merge');
+  git(a, 'fetch', '-q', 'origin');
+  git(a, 'checkout', '-q', 'master');
+  git(a, 'merge', '-q', '--ff-only', 'origin/master');
+  git(a, 'merge', '-q', '--no-edit', 'm');
+  git(a, 'push', '-q', 'origin', 'master');
+  const r = ws(a, 'sync');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /done m/);
+  assert.match(remoteFile(a, 'work-state.md'), /- \[x\] \*\*m\*\* \(patch\) — M/);
+});
+
+test('ws: works without a remote (local worktrees share the branch ref)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'init');
+  const r = ws(dir, 'start', 'loc', '--track', 'task', '--title', 'Local');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const wt = path.join(dir, '.worktrees', 'loc');
+  assert.match(git(wt, 'show', 'main:work-state.md'), /\*\*loc\*\*/);
+  assert.match(fs.readFileSync(path.join(dir, 'work-state.md'), 'utf-8'), /\*\*loc\*\*/, 'main checkout fast-forwarded');
+  assert.strictEqual(git(dir, 'status', '--porcelain'), '');
+});
+
+test('route: prints the size rule and a track checklist with script paths', () => {
+  const all = run(__dirname, 'scripts/route.js');
+  assert.match(all.stdout, /Size rule/);
+  const patch = run(__dirname, 'scripts/route.js', 'patch').stdout;
+  assert.match(patch, /claim \+ branch/);
+  assert.ok(!/ask reviewer/.test(patch), 'a patch has no reviewer');
+  assert.match(run(__dirname, 'scripts/route.js', 'feature').stdout, /approve spec \[ask architect\]/);
+  assert.notStrictEqual(run(__dirname, 'scripts/route.js', 'epic').status, 0);
+});
+
+test('tracks.json: every advisor and skill a step names exists', () => {
+  const T = require(path.join(L, 'tracks.json'));
+  const agents = fs.readdirSync(path.join(L, 'agents')).map((f) => f.replace(/\.md$/, ''));
+  const skills = fs.readdirSync(path.join(L, 'skills'));
+  for (const t of Object.values(T.tracks)) {
+    for (const s of t.phases.flatMap((p) => p.steps)) {
+      assert.ok(Object.keys(T.modes).includes(s.mode), `${s.id} mode`);
+      if (s.agent) for (const a of s.agent.split(' | ')) assert.ok(agents.includes(a), `agent ${a}`);
+      if (s.skill) assert.ok(skills.includes(s.skill), `skill ${s.skill}`);
+      if (s.run && s.run.startsWith('scripts/')) assert.ok(fs.existsSync(path.join(L, s.run.split(' ')[0].split('|')[0].replace(/ws\.js.*/, 'ws.js'))), s.run);
+    }
+  }
+});
+
+test('flow: docs/flow.html is current with tracks.json', () => {
+  const r = run(__dirname, 'scripts/flow.js', '--check');
+  assert.strictEqual(r.status, 0, r.stderr);
+});
+
+test('test.js: maps changed files to tests, skips docs-only, reports one line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-'));
+  git(dir, 'init', '-q', '-b', 'master');
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.mkdirSync(path.join(dir, 'test'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"scripts":{"test":"node --test"}}');
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), "require('node:test')('a', () => {});\n");
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'init');
+  fs.writeFileSync(path.join(dir, 'NOTES.md'), 'x\n');
+  assert.match(run(dir, 'scripts/test.js', '--scope', 'affected').stdout, /SKIP affected: docs-only/);
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'module.exports = 2;\n');
+  assert.match(run(dir, 'scripts/test.js', '--scope', 'affected', '--dry').stdout, /node --test "test\/a\.test\.js"/);
+  assert.match(run(dir, 'scripts/test.js', '--scope', 'affected').stdout, /^PASS affected/);
+  fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), "require('node:test')('a', () => { throw new Error('boom'); });\n");
+  const red = run(dir, 'scripts/test.js', '--scope', 'affected');
+  assert.strictEqual(red.status, 1);
+  assert.match(red.stdout, /^FAIL affected/);
+  assert.ok(red.stdout.split('\n').length <= 32);
+});
+
+test('prime: silent on resume and for workers; prints board and rules otherwise', () => {
+  const { a } = setup();
+  ws(a, 'add', 'p1', '--track', 'task', '--title', 'P1');
+  const hook = (input, extra = {}) => spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: a, env: { ...env, ...extra }, input, encoding: 'utf-8' });
+  assert.strictEqual(hook('{"source":"resume"}').stdout, '');
+  assert.strictEqual(hook('{"source":"startup"}', { LIFECYCLE_ROLE: 'worker' }).stdout, '');
+  const out = JSON.parse(hook('{"source":"startup"}').stdout);
+  assert.match(out.systemMessage, /0 in progress, 0 waiting on you, 1 ready/);
+  assert.match(out.hookSpecificOutput.additionalContext, /Ready:\n {2}p1 \(task\)/);
+  assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
+  assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 4096, 'digest stays small');
+});
+
+test('export: writes user-level skills and advisors with absolute script paths', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-home-'));
+  fs.mkdirSync(path.join(home, '.agents', 'skills', 'review'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.agents', 'skills', 'review', 'SKILL.md'), 'someone else');
+  const r = run(__dirname, 'scripts/export.js', 'all', '--home', home);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /skip skill review/);
+  assert.strictEqual(fs.readFileSync(path.join(home, '.agents', 'skills', 'review', 'SKILL.md'), 'utf-8'), 'someone else');
+  const runSkill = fs.readFileSync(path.join(home, '.agents', 'skills', 'run', 'SKILL.md'), 'utf-8');
+  assert.ok(!runSkill.includes('CLAUDE_PLUGIN_ROOT') && runSkill.includes(L));
+  assert.match(fs.readFileSync(path.join(home, '.codex', 'agents', 'architect.toml'), 'utf-8'), /^name = "architect"$/m);
+  assert.match(fs.readFileSync(path.join(home, '.cursor', 'agents', 'qa.md'), 'utf-8'), /readonly: false/);
+  const before = fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf-8');
+  run(__dirname, 'scripts/export.js', 'codex', '--home', home);
+  assert.strictEqual(fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf-8'), before, 'rules block is replaced, not duplicated');
+});
+
+test('agents and skills stay small (they cost context every session)', () => {
+  for (const f of fs.readdirSync(path.join(L, 'agents'))) {
+    assert.ok(fs.readFileSync(path.join(L, 'agents', f), 'utf-8').split('\n').length <= 25, f);
+  }
+  for (const s of fs.readdirSync(path.join(L, 'skills'))) {
+    const md = fs.readFileSync(path.join(L, 'skills', s, 'SKILL.md'), 'utf-8');
+    const desc = /^description: (.*)$/m.exec(md)[1];
+    assert.ok(desc.length <= 300, `${s} description ${desc.length} chars`);
+  }
+});

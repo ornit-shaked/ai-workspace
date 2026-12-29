@@ -8,7 +8,7 @@ on:
       - master
 
 jobs:
-  sync-shared-check:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,3 +18,7 @@ jobs:
       - run: npm install
       - name: Verify vendored installer copies are in sync with plugins/_shared/installer.js
         run: npm run sync-shared:check
+      - name: Verify docs/flow.html matches tracks.json
+        run: npm run flow:check
+      - name: Tests
+        run: npm test

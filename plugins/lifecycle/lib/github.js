@@ -1,0 +1,50 @@
+'use strict';
+/** Minimal GitHub access through the `gh` CLI (REST only). Every call returns null when gh is missing or fails. */
+const { execFileSync } = require('child_process');
+const { tryGit } = require('./git');
+
+function repoOf(c) {
+  if (!c.remote) return null;
+  const url = tryGit(['remote', 'get-url', c.remote], { cwd: c.cwd }) || '';
+  const m = /github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+
+function gh(args, input) {
+  try {
+    return execFileSync('gh', args, { encoding: 'utf-8', input, stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function api(path, fields = {}, method) {
+  const args = ['api', path];
+  if (method) args.push('-X', method);
+  for (const [k, v] of Object.entries(fields)) {
+    if (k === 'body') args.push('-F', 'body=@-');
+    else args.push(typeof v === 'boolean' ? '-F' : '-f', `${k}=${v}`);
+  }
+  const out = gh(args, fields.body);
+  try {
+    return out ? JSON.parse(out) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** PR number from a board `pr:` value such as `#12` or a PR URL. */
+function prNumber(ref) {
+  const m = /(?:#|\/pull\/)(\d+)/.exec(ref || '');
+  return m ? Number(m[1]) : null;
+}
+
+function prMerged(c, ref) {
+  const r = repoOf(c);
+  const n = prNumber(ref);
+  if (!r || !n) return null;
+  const pr = api(`repos/${r.owner}/${r.repo}/pulls/${n}`);
+  return pr ? Boolean(pr.merged_at) : null;
+}
+
+module.exports = { repoOf, api, prNumber, prMerged };

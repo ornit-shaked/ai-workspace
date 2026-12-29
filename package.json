@@ -1,11 +1,13 @@
 {
   "name": "@oshaked/ai-workspace",
   "version": "2.0.0",
-  "description": "Claude Code / Devin plugin marketplace — memory, feature lifecycle, and Flutter scaffolding",
+  "description": "Claude Code / Devin plugin marketplace \u2014 memory, feature lifecycle, and Flutter scaffolding",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "sync-shared": "node scripts/sync-shared-installer.js",
-    "sync-shared:check": "node scripts/sync-shared-installer.js --check"
+    "sync-shared:check": "node scripts/sync-shared-installer.js --check",
+    "flow": "node plugins/lifecycle/scripts/flow.js",
+    "flow:check": "node plugins/lifecycle/scripts/flow.js --check"
   },
   "files": [
     "plugins/",

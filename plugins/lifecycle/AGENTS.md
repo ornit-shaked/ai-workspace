@@ -1,25 +1,12 @@
-# Lifecycle
+# lifecycle — always-on rules
 
-Always-on rule for feature lifecycle management.
+Loaded at session start (Claude Code: prime hook; Devin: manifest rules; Codex/Cursor: scripts/export.js). Keep ≤20 lines.
 
-## When to use which skill
-
-- **Planning a product:** `plan-product`
-- **Promoting a roadmap item to a feature:** `write-feature` → `review` (feature) → user approves
-- **Design exploration (optional, when approach is unclear):** `brainstorming`
-- **Writing a design spec:** `write-spec` → `review` (spec) → user approves
-- **Creating an implementation plan:** `writing-plans` → `review` (plan) → user approves. Output goes to `.features/<id>/plan.md` per `.features/AGENTS.md`.
-- **Implementing:** `executing-plans` (default) or `subagent-driven-development` (multi-module parallel work only)
-- **Reviewing code:** `review` (code)
-- **Archiving a completed feature:** `archive-feature`
-
-## Gates
-
-4 gates tracked in `work-state.md`: `spec_gen`, `spec_ok`, `plan_gen`, `plan_ok`. Never advance `_ok` gates — user does that.
-
-## Context
-
-- All writing: minimal, accurate, exact words only. No stories. One fact, one location.
-- At session start, use the `prime` skill to load context.
-- At session end, use the `wrap` skill to update history and capture learnings.
-- When a decision has been made and may need recording, use the `record-decision` skill.
+## Lifecycle
+- Every piece of work: size it and follow its track only — skill `run`. Patch (≤3 files, one area) · Task (≤10 files, no new contract) · Feature (bigger or a risk flag) · Spike (a question). Track steps: `node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/route.js" <track>`.
+- One shared board on the default branch: `node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/ws.js"`. Claim before you work (`ws.js start <slug>`); never take an item someone holds; never work on the default branch.
+- `work-state.md`, history, owner decisions and lessons change only through `ws.js`, never in a branch.
+- Ask an advisor (architect, product, qa, reviewer, researcher) before asking the owner (O). O decides only: a public contract she didn't ask for, an ADR, a new dependency or paid service, money, anything public, deleting user data, merging, and what no advisor's sources settle — `ws.js wait <slug> "<question>"`, then carry on with the rest.
+- Tests: `node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/test.js" --scope affected|full` at the scope the step names, never the full suite after each edit.
+- Writing or reviewing code: skill `engineering`. Finished work: an independent `reviewer`, then skill `ship`. O merges.
+- Session end: `ws.js next <slug> "<next step>"` and `ws.js log "<topic> | <outcome>"` (skill `wrap`).
