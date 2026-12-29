@@ -149,11 +149,12 @@ function goal(root) {
     }
   }
   const filled = fields.filter((f) => !isOwner(f));
-  const lines = [...filled, ...(owner ? [owner] : [])].map((f) => `${f.name}: ${f.value}`);
+  const line = (f) => `${f.name}: ${f.value}`;
+  const ownerLine = owner ? `\n${line(owner)}` : '';
   const note = filled.length < 3
     ? `\nGoal not filled (${file}). Before the first trade-off or ADR, draft it from the repo (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. Never hold the user's request for it.`
     : '';
-  return `Goal (${file}):\n${capBytes(lines.join('\n'), 1536)}${note}`;
+  return `Goal (${file}):\n${capBytes(filled.map(line).join('\n'), 1536 - Buffer.byteLength(ownerLine))}${ownerLine}${note}`;
 }
 
 /** Learned preferences (instructions.md) without headers and template text, ≤2 KB. */

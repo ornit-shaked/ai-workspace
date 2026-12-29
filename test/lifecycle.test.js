@@ -213,6 +213,7 @@ test('prime: silent on resume and for workers; prints board and rules otherwise'
   const big = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
   const goalPart = big.slice(big.indexOf('Goal ('), big.indexOf('\n\n', big.indexOf('Goal (')));
   assert.ok(Buffer.byteLength(goalPart) < 1700, `goal capped in bytes (${Buffer.byteLength(goalPart)})`);
+  assert.match(goalPart, /\nOwner decides: money or paid services/, 'owner list survives the cap');
   assert.ok(Buffer.byteLength(big) < 5120, `digest ${Buffer.byteLength(big)} bytes`);
 });
 
