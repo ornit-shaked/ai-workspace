@@ -17,4 +17,4 @@
 
 ## Edge cases
 No git repo or base not found → exit 2. Runner exits non-zero (auth, rate limit, sandbox) → exit 3, its stderr shown. Windows: runner and PATH check go through the shell (npm `.cmd` shims).
-Tests: `--print` content, lens filter, runner via stdin, "agent" and missing runner → 3.
+Tests: `--print` content, lens filter, runner via stdin; "agent", missing or failing runner → 3; unknown base → 2; auto uses codex from PATH except in a Codex session (CODEX_HOME alone isn't one).

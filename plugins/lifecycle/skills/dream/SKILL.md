@@ -27,5 +27,5 @@ description: Use when the lessons inbox has entries (wrap says when) — turn th
 
 ## Finish
 1. One commit per destination file, one PR through skill `ship`; the body lists each lesson → change, and dropped ones with a reason.
-2. Archive: append a compact table (lesson · destination · result) to `inbox/archive/YYYY-MM-DD.md` in the branch.
+2. Archive: append a table to `inbox/archive/YYYY-MM-DD.md` in the branch: the exact inbox line (step 3 matches it) · destination · result.
 3. Never drop a line this run archived: the PR may be closed. At the start of each run, `node "$L/scripts/ws.js" drop-lesson "<exact line>"` every inbox line already in `inbox/archive/` on the default branch (its PR merged).

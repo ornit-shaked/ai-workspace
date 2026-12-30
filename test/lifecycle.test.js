@@ -195,6 +195,8 @@ test('review: auto uses codex from PATH, but not inside a Codex session', { skip
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), 'REVIEWED');
   assert.strictEqual(go('codex').status, 3);
+  const home = spawnSync(process.execPath, [path.join(L, 'scripts/review.js')], { cwd: a, encoding: 'utf-8', env: { ...env, LIFECYCLE_AGENT: '', CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', CODEX_HOME: bin, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  assert.strictEqual(home.stdout.trim(), 'REVIEWED', 'CODEX_HOME alone is not a Codex session');
 });
 
 test('flow: docs/flow.html is current with tracks.json', () => {

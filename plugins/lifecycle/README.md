@@ -138,7 +138,7 @@ Skills, advisors and rules are user-level; setup adds only the project's own mem
   "review": { "runner": "codex exec -" }
 }
 ```
-Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisors`, advisors use the generic sources. `review.runner`: `"auto"` (default: Codex when installed, else the `reviewer` agent), `"agent"`, or any command that reads the prompt on stdin (`claude -p`, `codex exec -`).
+Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisors`, advisors use the generic sources. `review.runner`: `"auto"` (default: Codex when installed and this isn't a Codex session; otherwise, or if the runner fails, the `reviewer` agent), `"agent"`, or any command that reads the prompt on stdin (`claude -p`, `codex exec -`).
 
 ## What it costs per session
 
