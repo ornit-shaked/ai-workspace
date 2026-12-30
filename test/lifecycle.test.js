@@ -143,6 +143,7 @@ test('route: prints the size rule and a track checklist with script paths', () =
   const patch = run(__dirname, 'scripts/route.js', 'patch').stdout;
   assert.match(patch, /claim \+ branch/);
   assert.ok(!/ask reviewer/.test(patch), 'a patch has no reviewer');
+  assert.match(patch, /design check \[script, only if a review runner/, 'a patch gets the design check through a runner');
   assert.match(run(__dirname, 'scripts/route.js', 'feature').stdout, /approve spec \[ask architect\]/);
   assert.notStrictEqual(run(__dirname, 'scripts/route.js', 'epic').status, 0);
 });
@@ -159,6 +160,27 @@ test('tracks.json: every advisor and skill a step names exists', () => {
       if (s.run && s.run.startsWith('scripts/')) assert.ok(fs.existsSync(path.join(L, s.run.split(' ')[0].split('|')[0].replace(/ws\.js.*/, 'ws.js'))), s.run);
     }
   }
+});
+
+test('review: one prompt from skill, standard and checklist; any stdin runner; exit 3 without one', () => {
+  const { a } = setup();
+  const p = run(a, 'scripts/review.js', '--lens', 'design,footprint', '--print');
+  assert.strictEqual(p.status, 0, p.stderr);
+  for (const s of ['Apply only these lenses: design,footprint', '## Lenses, in this order', 'Domain primitives', '# checklists.md', 'SYSTEM']) assert.ok(p.stdout.includes(s), s);
+  const cfg = (runner) => {
+    fs.mkdirSync(path.join(a, '.ai-workspace'), { recursive: true });
+    fs.writeFileSync(path.join(a, '.ai-workspace', 'lifecycle.json'), JSON.stringify({ review: { runner } }));
+  };
+  cfg(`"${process.execPath}" -e "process.stdin.pipe(process.stdout)"`);
+  const r = run(a, 'scripts/review.js');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, run(a, 'scripts/review.js', '--print').stdout, 'the runner gets the prompt on stdin');
+  cfg('agent');
+  assert.strictEqual(run(a, 'scripts/review.js').status, 3);
+  cfg('no-such-review-cli-xyz');
+  const m = run(a, 'scripts/review.js');
+  assert.strictEqual(m.status, 3);
+  assert.match(m.stderr, /reviewer agent/);
 });
 
 test('flow: docs/flow.html is current with tracks.json', () => {

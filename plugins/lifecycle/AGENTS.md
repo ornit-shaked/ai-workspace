@@ -10,5 +10,5 @@ Loaded at session start (Claude Code: prime hook; Devin: manifest rules; Codex/C
 - Ask an advisor (architect, product, qa, reviewer, researcher) before asking the owner (O). O decides only what the goal file lists under "Owner decides", merging, and what no advisor's sources settle — `ws.js wait <slug> "<question>"`, then carry on with the rest.
 - Architectural question: skill `adr` — existing ADRs first; a new one only past its gate, with evidence; agents write and accept ADRs.
 - Tests: `node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/test.js" --scope affected|full` at the scope the step names, never the full suite after each edit.
-- Writing or reviewing code: skill `engineering`. Finished work: task/feature → an independent `reviewer`; patch → read your own diff. Then skill `ship`. O merges.
+- Writing or reviewing code: skill `engineering` and its `standard.md`. Finished work: task/feature → independent review (`node "${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}/scripts/review.js"`, exit 3 → `reviewer` agent); patch → read your own diff, plus `review.js --lens design,footprint` when a runner exists. Record SYSTEM lines (`ws.js lesson`). Then skill `ship`. O merges.
 - Session end: `ws.js next <slug> "<next step>"` and `ws.js log "<topic> | <outcome>"` (skill `wrap`).
