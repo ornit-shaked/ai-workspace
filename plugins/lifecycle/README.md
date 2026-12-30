@@ -2,7 +2,7 @@
 
 Right-sized process for any coding agent: small work stays cheap, big work gets reviewed, agents ask advisor agents instead of you, and every agent sees who works on what.
 
-**Version:** 4.0.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
+**Version:** 4.1.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
 
 **See the flow:** open [docs/flow.html](docs/flow.html) in a browser (offline, one file). It is drawn from [tracks.json](tracks.json), the same file the agents follow.
 
@@ -59,7 +59,7 @@ The same rule covers `.project-brain/memory/history.md`, `decisions.md` and `.pr
 | `architect` | where code belongs, contracts, whether it needs an ADR | specs, plans and ADRs written by another agent, unless the owner rule applies |
 | `product` | scope, priority, taste, "is this inside the goal" | — |
 | `qa` | what to test, is it done (runs the checks) | done / gaps |
-| `reviewer` | finished work it didn't write | BROKEN / OK, via skill `review` |
+| `reviewer` | finished work it didn't write | BROKEN / SYSTEM / OK, via skill `review` |
 | `researcher` | one evidence question (spikes) | — |
 
 All read-only except that `qa` and `reviewer` may run read-only commands. Generic sources (goal file, ADRs, `AGENTS.md`/`CLAUDE.md`, rule folders, owner decisions, roadmap, board) plus any project sources you list in `.ai-workspace/lifecycle.json`.
@@ -83,12 +83,12 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 |---|---|
 | `run` | size the work, claim it, follow its track, ask advisors |
 | `adr` | architectural decisions and founding ADRs: look first, gate, research, write, check |
-| `engineering` | senior-engineer checklist: trade-offs, refactor or not, performance, tests, scope |
+| `engineering` (+ `standard.md`) | senior-engineer checklist; `standard.md` is the design bar writer and reviewer share |
 | `write-feature` · `write-spec` · `write-plan` | the feature track's three documents in `.features/<slug>/` |
-| `review` (+ `checklists.md`) | independent review, BROKEN/OK |
+| `review` (+ `checklists.md`) | independent review: design, footprint, bugs, security, conformance → BROKEN / SYSTEM / OK |
 | `ship` | commit, push, PR, PR on the board |
 | `prime` · `wrap` | session digest · leave the board and history for the next agent |
-| `record-decision` · `plan-product` · `dream` | ADR or rule · roadmap · route lessons (opt-in) |
+| `record-decision` · `plan-product` · `dream` | ADR or rule · roadmap · turn lessons into rule changes as one PR (wrap triggers it) |
 | `setup` | creates the project files (runs by itself on hosts with hooks) |
 
 ## Scripts (no LLM tokens)
@@ -100,6 +100,7 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `scripts/test.js --scope affected\|full` | tests at the step's scope; one line on green, failing lines on red, full log under `.git/lifecycle/test-runs/` |
 | `scripts/ship.js` | push, open or reuse the PR (`gh`), record it on the board |
 | `scripts/flow.js` | redraw `docs/flow.html` from `tracks.json` |
+| `scripts/review.js [--lens …] [--print]` | the review on another agent CLI (`review.runner`); exit 3 → use the `reviewer` agent |
 | `scripts/export.js` | install skills, advisors and rules for Codex / Cursor |
 
 ## Install
@@ -133,10 +134,11 @@ Skills, advisors and rules are user-level; setup adds only the project's own mem
     "qa": { "sources": [".claude/rules/test-purpose.md"] }
   },
   "files": { "decisions": "docs/owner-decisions.md", "adr": "docs/adr", "goal": "wiki/goal.md" },
-  "staleDays": 7
+  "staleDays": 7,
+  "review": { "runner": "codex exec -" }
 }
 ```
-Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisors`, advisors use the generic sources.
+Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisors`, advisors use the generic sources. `review.runner`: `"auto"` (default: Codex when installed and this isn't a Codex session; otherwise, or if the runner fails, the `reviewer` agent), `"agent"`, or any command that reads the prompt on stdin (`claude -p`, `codex exec -`).
 
 ## What it costs per session
 

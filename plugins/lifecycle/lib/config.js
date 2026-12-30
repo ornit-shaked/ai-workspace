@@ -15,6 +15,7 @@ const DEFAULTS = {
   staleDays: 7,
   tests: null,
   advisors: {},
+  review: { runner: 'auto' },
 };
 
 function load(root) {

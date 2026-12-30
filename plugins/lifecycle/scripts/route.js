@@ -32,7 +32,8 @@ function track(id) {
       if (s.test) parts.push(`tests ${s.test}`);
       if (s.loop) parts.push(`≤${s.loop.max} rounds`);
       if (s.when) parts.push(`only if ${s.when}`);
-      const run = s.run && s.run.startsWith('scripts/') && s.mode !== 'main' ? `\n   $ ${cmd(s.run)}` : '';
+      const fallback = s.mode === 'sub' && s.agent ? `  (exit 3 → ask ${s.agent})` : '';
+      const run = s.run && s.run.startsWith('scripts/') && s.mode !== 'main' ? `\n   $ ${cmd(s.run)}${fallback}` : '';
       out.push(`${++n}. ${s.title} [${parts.join(', ')}] ${s.why}${run}`);
     }
   }

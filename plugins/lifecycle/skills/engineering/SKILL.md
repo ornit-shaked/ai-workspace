@@ -5,7 +5,7 @@ description: Use when writing, changing or reviewing code. The judgment of a sen
 
 # Engineering standard
 
-Own the result end to end: correct, simple, maintainable, efficient in time and memory, no churn.
+Own the result end to end: correct, simple, maintainable, efficient in time and memory, no churn. Write to `standard.md` beside this file: it is what the reviewer checks first.
 
 ## Before coding
 - Restate the goal in one line and the check that proves it. Unclear → ask the advisor, not O.
@@ -15,7 +15,7 @@ Own the result end to end: correct, simple, maintainable, efficient in time and 
 
 ## While coding
 - Smallest change that fixes the cause, not the symptom. No speculative options, layers or config "for later".
-- Abstraction: on the third real use, not the first. Duplication is cheaper than the wrong abstraction.
+- Abstraction: on the third real use, or at once for a domain primitive the goal or roadmap already gives a second consumer. Otherwise duplication is cheaper than the wrong abstraction.
 - Refactor only what blocks or risks this change ("make the change easy, then make the easy change"), in its own commit. A wider refactor is a new board item, not a detour.
 - Performance: know the hot path. No N+1 queries, no work inside loops that can be hoisted, no unbounded growth (lists, caches, listeners, subscriptions — release them). Don't optimise cold code without a measurement.
 - Errors: handle them at the boundary that can act on them; never swallow them. Validate input at trust boundaries; no secrets in code or logs.

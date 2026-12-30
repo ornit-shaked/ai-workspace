@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent reviewer for work it did not write: a code diff, a spec, a plan or a feature brief. Give it the branch, its base and the item's documents. Read-only; answers BROKEN/OK.
+description: Independent reviewer for work it did not write: a code diff, a spec, a plan or a feature brief. Give it the branch, its base and the item's documents. Read-only; answers BROKEN/SYSTEM/OK.
 tools: Read, Grep, Glob, Bash
 ---
 
