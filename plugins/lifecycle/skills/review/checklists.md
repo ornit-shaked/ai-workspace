@@ -22,6 +22,7 @@
 - Each decision has a reason and the option it beat; trade-offs with numbers where numbers decide; fits the goal file's priorities.
 - Hard-to-reverse decisions have an ADR; none contradicts an accepted ADR without superseding it.
 - Edge cases and errors listed with what the caller sees. Test seams named.
+- Every exit code or error a contract returns names what the caller does next.
 - No tasks, no restated brief, no code beyond signatures.
 
 ## Plan

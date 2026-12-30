@@ -9,12 +9,12 @@
 ## Contracts
 - `skills/engineering/standard.md` (new): § Design. Read by `engineering` (writing) and `review` (checking).
 - `skills/review/SKILL.md`: answer format gains a lens tag and a `SYSTEM` block. Empty BROKEN still means approved; callers that parse BROKEN/OK keep working.
-- `scripts/review.js [--base <ref>] [--lens a,b] [--print]` (new). Exit 0 = runner finished (its stdout is the review), 3 = no runner → ask the `reviewer` agent, 2 = usage.
-- `.ai-workspace/lifecycle.json`: optional `review.runner`. "auto" = `codex exec -` when `codex` is on PATH, else exit 3; "agent" = always exit 3; other = shell command, prompt on stdin.
+- `scripts/review.js [--base <ref>] [--lens a,b] [--print]` (new). Exit 0 = its stdout is the review. 3 = no runner, or the runner failed → ask the `reviewer` agent (route.js prints this next to the step). 2 = usage or base not found → pass `--base`.
+- `.ai-workspace/lifecycle.json`: optional `review.runner`. "auto" = `codex exec -` when `codex` is on PATH and the session is not Codex itself (a different model reviews), else exit 3; "agent" = always exit 3; other = shell command, prompt on stdin.
 
 ## Why a script and not a Codex-only plugin command
 `/codex:review` takes no focus text; `/codex:adversarial-review` does, but only from Claude Code. A stdin prompt works with `codex exec -` (read-only sandbox by default), `claude -p`, or any CLI, from any host. The prompt embeds the skill, standard and checklist, so the runner needs nothing installed.
 
 ## Edge cases
-No git repo or no base → usage error. Runner exits non-zero → its exit code, stderr shown. Windows: runner and PATH check go through the shell (npm `.cmd` shims).
+No git repo or base not found → exit 2. Runner exits non-zero (auth, rate limit, sandbox) → exit 3, its stderr shown. Windows: runner and PATH check go through the shell (npm `.cmd` shims).
 Tests: `--print` content, lens filter, runner via stdin, "agent" and missing runner → 3.

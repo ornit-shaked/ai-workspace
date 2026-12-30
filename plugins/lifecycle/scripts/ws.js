@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const board = require('../lib/board');
+const { agentName } = require('../lib/agent');
 const { ctx, tryGit, git, fetchBase, baseRef, readShared, updateShared, isAncestor } = require('../lib/git');
 const config = require('../lib/config');
 const github = require('../lib/github');
@@ -39,17 +40,6 @@ function parseArgs(argv) {
     } else pos.push(a);
   }
   return { cmd: pos[0] || 'list', pos: pos.slice(1), opt };
-}
-
-function agentName(opt) {
-  if (opt.by) return opt.by;
-  const e = process.env;
-  if (e.LIFECYCLE_AGENT) return e.LIFECYCLE_AGENT;
-  if (e.CLAUDECODE || e.CLAUDE_CODE_ENTRYPOINT) return 'claude';
-  if (Object.keys(e).some((k) => k.startsWith('CODEX_'))) return 'codex';
-  if (e.CURSOR_AGENT || e.CURSOR_TRACE_ID) return 'cursor';
-  if (Object.keys(e).some((k) => k.startsWith('DEVIN'))) return 'devin';
-  return 'agent';
 }
 
 function die(msg, code = 1) {
@@ -129,7 +119,7 @@ function start(c, cfg, slug, opt) {
   const onBranch = c.branch && c.branch !== 'HEAD' && c.branch !== c.base;
   if (!onBranch && opt.worktree === false) die(`you are on ${c.branch}; --no-worktree needs a mission branch checked out`);
   const branch = opt.branch || (onBranch ? c.branch : slug);
-  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt), here: onBranch && branch === c.branch };
+  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch };
   const r = boardEdit(c, cfg, 'start', a, `board: start ${slug}`);
   if (onBranch || opt.worktree === false) {
     return console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);

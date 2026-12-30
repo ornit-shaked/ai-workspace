@@ -181,6 +181,20 @@ test('review: one prompt from skill, standard and checklist; any stdin runner; e
   const m = run(a, 'scripts/review.js');
   assert.strictEqual(m.status, 3);
   assert.match(m.stderr, /reviewer agent/);
+  cfg(`"${process.execPath}" -e "process.exit(5)"`);
+  assert.strictEqual(run(a, 'scripts/review.js').status, 3, 'a failing runner falls back to the agent');
+  assert.strictEqual(run(a, 'scripts/review.js', '--base', 'no-such-ref').status, 2);
+});
+
+test('review: auto uses codex from PATH, but not inside a Codex session', { skip: process.platform === 'win32' }, () => {
+  const { a } = setup();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-bin-'));
+  fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\ncat >/dev/null\necho REVIEWED\n', { mode: 0o755 });
+  const go = (agent) => spawnSync(process.execPath, [path.join(L, 'scripts/review.js')], { cwd: a, encoding: 'utf-8', env: { ...env, LIFECYCLE_AGENT: agent, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  const r = go('claude');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout.trim(), 'REVIEWED');
+  assert.strictEqual(go('codex').status, 3);
 });
 
 test('flow: docs/flow.html is current with tracks.json', () => {
