@@ -4,6 +4,6 @@
 - [x] 3. ws.js: take, inbox, set, drop, note, migrate; sync by branch (tests: take, migrate, github)
 - [x] 4. ship.js: merge base, tests, board next (test: ship)
 - [x] 5. hooks/guard.js + hooks.json (test: guard)
-- [x] 6. setup: lc.js launcher, routine block (test: setup)
+- [x] 6. migrate: lc.js launcher + routine block on the default branch (test: routine, migrate)
 - [x] 7. Rules, skills run/wrap/ship/triage, tracks.json + flow, README, UPGRADE-4.2, ADR-0012, versions 4.2.0
 Test scope: full after 3, 5, 7.

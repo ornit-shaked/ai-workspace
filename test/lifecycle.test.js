@@ -464,10 +464,19 @@ test('guard: no commits on the default branch; Stop holds once for unclaimed or 
   assert.strictEqual(pre('cd ../wt && git commit -qm x'), '', 'commit in a worktree from a master cwd');
   assert.strictEqual(pre('git -C ../wt commit -qm x'), '');
   assert.strictEqual(pre('git push -u origin master-fix'), '');
+  for (const cmd of ['git -c user.name=x commit -m y', 'git --no-pager commit -m y', 'GIT_AUTHOR_NAME=x git commit -m y', 'command git commit -m y']) assert.match(pre(cmd), /deny/, cmd);
+  assert.strictEqual(pre('(cd ../wt && git commit -m y)'), '', 'subshell into a worktree');
   const stop = (extra = {}) => guard({ hook_event_name: 'Stop', ...extra }).stdout;
   fs.appendFileSync(path.join(a, 'work-state.md'), 'x\n');
   assert.match(stop(), /"decision":"block".*changed on master/);
   assert.strictEqual(stop({ stop_hook_active: true }), '');
+  fs.mkdirSync(path.join(a, '.ai-workspace', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(a, '.ai-workspace', 'plugins', 'lifecycle.md'), 'v');
+  git(a, 'add', '.ai-workspace');
+  git(a, 'checkout', '-q', 'work-state.md');
+  assert.strictEqual(stop(), '', 'install bookkeeping is not work');
+  git(a, 'reset', '-q');
+  fs.rmSync(path.join(a, '.ai-workspace'), { recursive: true });
   git(a, 'checkout', '-q', 'work-state.md');
   git(a, 'checkout', '-q', '-b', 'k');
   assert.strictEqual(pre('git commit -qm x'), '');
@@ -481,6 +490,12 @@ test('guard: no commits on the default branch; Stop holds once for unclaimed or 
   fs.mkdirSync(path.join(a, '.ai-workspace'));
   fs.writeFileSync(path.join(a, '.ai-workspace', 'lifecycle.json'), '{"nudgeMinutes": -100000}');
   assert.match(stop(), /older than your last commit.*ws\.js\\" next k/);
+  ws(a, 'done', 'k');
+  assert.strictEqual(stop(), '', 'finished branch: quiet');
+  fs.writeFileSync(path.join(a, 'k2.txt'), 'k');
+  git(a, 'add', 'k2.txt');
+  execFileSync('git', ['commit', '-qm', 'later'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: '2030-01-01T00:00:00Z' } });
+  assert.match(stop(), /no board item/, 'new work on a finished branch is visible again');
 });
 
 test('ship: merges the default branch in and runs tests before pushing; a conflict stops it', () => {
@@ -561,5 +576,6 @@ test('board 4.2: stamps are UTC; a takeover fails when the claim moved; unknown 
   assert.throws(() => board.apply(t, 'set', { slug: 's', after: 'typo' }), /neither on the board nor done/);
   t = board.apply(t, 'done', { slug: 's', date: '2027-01-02' });
   assert.match(t, /- \[x\] \*\*s\*\* \(task\) — S \| branch: s \| done: 2027-01-02/);
+  assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n(no tasks yet)\n- (none)\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| (no features yet) | ⬜ |\n<!-- lifecycle:features-end -->\n'), []);
   assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n- firebase: later\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| Feature | a |\n|---|---|\n| **auth** - Auth | ✅ |\n| **pay** - Pay | ⬜ |\n<!-- lifecycle:features-end -->\n'), ['firebase: later', 'feature pay - Pay (open in the old Features table)']);
 });

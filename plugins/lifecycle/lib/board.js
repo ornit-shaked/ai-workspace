@@ -268,14 +268,14 @@ function legacyOpen(text) {
       const t = l.trim();
       const box = /^- \[ \] (.+)/.exec(t);
       if (box) out.push(box[1]);
-      else if (name === 'ready' && /^- \S/.test(t)) out.push(t.slice(2));
+      else if (name === 'ready' && /^- [^\s(]/.test(t)) out.push(t.slice(2));
       else if (name === 'features' && t.startsWith('|')) {
         const c = t.split('|').slice(1, -1).map((x) => x.trim());
-        if (c.length > 1 && /[a-z]/i.test(c[0]) && !/^-+$/.test(c[0]) && !/^feature$/i.test(c[0]) && !c.slice(1).every((x) => x === '✅')) out.push(`feature ${c[0]} (open in the old Features table)`);
+        if (c.length > 1 && /[a-z]/i.test(c[0]) && !/^[-(]/.test(c[0].replace(/\*\*/g, '')) && !/^feature$/i.test(c[0]) && !c.slice(1).every((x) => x === '✅')) out.push(`feature ${c[0]} (open in the old Features table)`);
       }
     }
   }
-  return out.map((t) => t.replace(/\*\*/g, ''));
+  return out.map((t) => t.replace(/\*\*/g, '')).filter((t) => !t.startsWith('(')); // template placeholders
 }
 
 module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, blocker, legacyOpen, slugify, stamp, today, now, TRACKS, MARK, SLUG };

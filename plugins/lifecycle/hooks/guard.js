@@ -42,11 +42,13 @@ function gitCalls(cmd, cwd) {
   const calls = [];
   let dir = cwd;
   for (const part of cmd.split(/&&|\|\||;|\||\n/)) {
-    const p = part.trim();
-    const cd = /^cd\s+(["']?)([^"'\s]+)\1$/.exec(p);
+    const p = part.trim().replace(/^[({]\s*/, '').replace(/^(?:env\s+|command\s+)?(?:\w+=\S*\s+)*/, '');
+    const cd = /^cd\s+(["']?)([^"'\s)]+)\1\s*\)?$/.exec(p);
     if (cd) dir = path.resolve(dir, cd[2].replace(/^~(?=\/|$)/, os.homedir()));
-    const g = /^git\s+(?:-C\s+(["']?)([^"'\s]+)\1\s+)?(commit|push)\b(.*)$/.exec(p);
-    if (g) calls.push({ dir: g[2] ? path.resolve(dir, g[2]) : dir, verb: g[3], args: g[4].trim().split(/\s+/).filter((a) => a && !a.startsWith('-')) });
+    const g = /^git((?:\s+(?:-C\s+(["']?)[^"'\s]+\2|-c\s+\S+|--[\w-]+(?:=\S+)?))*)\s+(commit|push)\b(.*)$/.exec(p);
+    if (!g) continue;
+    const at = [...g[1].matchAll(/-C\s+(["']?)([^"'\s]+)\1/g)].pop();
+    calls.push({ dir: at ? path.resolve(dir, at[2]) : dir, verb: g[3], args: g[4].replace(/[)}]\s*$/, '').trim().split(/\s+/).filter((a) => a && !a.startsWith('-')) });
   }
   return calls;
 }
@@ -91,7 +93,7 @@ input().then((ev) => {
   if (ev.hook_event_name !== 'Stop' || ev.stop_hook_active) process.exit(0);
   const block = (reason) => out({ decision: 'block', reason });
   if (onBase) {
-    if (tryGit(['status', '--porcelain', '--untracked-files=no'], { cwd: c.cwd })) {
+    if (tryGit(['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude).ai-workspace/plugins'], { cwd: c.cwd })) { // install bookkeeping is setup's
       return block(`Tracked files changed on ${c.base}. Work belongs on a claimed branch: ${WS} start <slug> --track <t> --title "<title>", then move the changes there (git stash; cd the worktree; git stash pop).`);
     }
     process.exit(0);
@@ -99,13 +101,15 @@ input().then((ev) => {
   if (!c.branch || c.branch === 'HEAD') process.exit(0);
   const b = board.loadBoard(text);
   const item = b.items.find((i) => i && i.fields.branch === c.branch);
-  if (!item && b.done.some((l) => ((board.parseLine(l) || {}).fields || {}).branch === c.branch)) process.exit(0); // finished work (e.g. squash-merged)
+  const tipNow = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
+  const finished = b.done.map((l) => board.parseLine(l)).find((d) => d && d.fields.branch === c.branch && tipNow < board.stamp(d.fields.done) + 864e5);
+  if (!item && finished) process.exit(0); // finished work (e.g. squash-merged); later commits count as new work
   const ahead = Number(tryGit(['rev-list', '--count', `${c.remote ? `refs/remotes/${c.remote}/` : 'refs/heads/'}${c.base}..HEAD`], { cwd: c.cwd }) || 0);
   if (!item) {
     if (!ahead) process.exit(0);
     return block(`Branch ${c.branch} has ${ahead} commit(s) and no board item, so other agents can't see it. ${WS} start <slug> --track <t> --title "<title>" claims it here.`);
   }
-  const tip = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
+  const tip = tipNow;
   const seen = board.stamp(item.fields.seen || item.fields.since);
   if (tip - seen <= cfg.nudgeMinutes * 6e4) process.exit(0);
   return block(`The board's note for ${item.slug} is older than your last commit, so the next session would resume from stale text. ${WS} next ${item.slug} "<exact next step>" updates it (or wait / release).`);

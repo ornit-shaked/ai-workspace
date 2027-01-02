@@ -19,7 +19,10 @@
 - `hooks/guard.js` (Claude Code, local refs only, silent without a board fence or for workers): PreToolUse Bash denies `git commit` on the default branch and pushes to it; Stop (skipped when `stop_hook_active`) blocks for tracked edits on the default branch, a branch with commits and no item, or tip − seen > `nudgeMinutes`.
 - Hookless sessions: `migrate` lands `.ai-workspace/lc.js` (plugin cache, marketplace clone, else `~/.cache/ai-workspace` refreshed daily) and a fenced routine block in CLAUDE.md, else AGENTS.md, else a new CLAUDE.md, on the default branch (setup never dirties a checkout). Prime says when a project isn't migrated.
 
+- Plugins never write tracked files in a checkout: shared files go through updateShared; install bookkeeping under `.ai-workspace/plugins/` is exempt from the guard.
+
 ## Trade-offs
+- PreToolUse parsing over a git `pre-commit` hook: no install step per clone and it covers pushes; Codex/Cursor sessions rely on the rules and `ship.js`. Revisit if drift shows up there.
 - Merge, not rebase, in ship: pushed branches are shared; rebase would need a force push.
 - Stop nudge threshold instead of every commit: each `next` is a push to master.
 - `set --after` refuses a slug that is neither on the board nor done; a dropped one later stops blocking.
