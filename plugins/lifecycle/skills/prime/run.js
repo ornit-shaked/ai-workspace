@@ -75,25 +75,20 @@ function digest(root) {
   const lines = [];
   let c = null;
   let board, cfg;
+  let groups = null;
   try {
     const { ctx, readShared } = require('../../lib/git');
     const { loadBoard } = require('../../lib/board');
     cfg = require('../../lib/config').load(root);
     c = ctx(root);
     const ws = readShared(c, cfg.files.board, { fetch: false });
-    board = loadBoard(ws).items.filter(Boolean);
-    const stale = Date.now() - cfg.staleDays * 864e5;
-    const fmt = (i) => {
-      const f = i.fields;
-      const old = f.since && Date.parse(f.since) < stale ? ', stale' : '';
-      return `  ${i.slug} (${i.track})${f.branch ? ` [${f.branch}${f.by ? ', ' + f.by : ''}${old}]` : ''}${f.next ? ' — ' + f.next : ` — ${i.title}`}`;
-    };
-    for (const [mark, label] of [['~', 'In progress'], ['?', 'Waiting on O'], [' ', 'Ready']]) {
-      const g = board.filter((i) => i.mark === mark);
-      if (g.length) lines.push(`${label}:`, ...g.slice(0, 12).map(fmt), ...(g.length > 12 ? [`  … ${g.length - 12} more (ws.js)`] : []));
-    }
+    const b = loadBoard(ws);
+    board = b.items.filter(Boolean);
+    const v = require('../../lib/view').lines(c, cfg, b);
+    lines.push(...v.lines);
+    groups = v.groups;
     const legacy = legacyFeatures(ws).filter((n) => !board.some((i) => i.slug === n));
-    if (legacy.length) lines.push(`Older features table (not on the board yet): ${legacy.slice(0, 10).join(', ')}`);
+    if (legacy.length) lines.push(`Older features table (not on the board yet; \`ws.js migrate\` archives it): ${legacy.slice(0, 10).join(', ')}`);
     const last = lastHistoryLine(readShared(c, cfg.files.history, { fetch: false }));
     if (last) lines.push(`Last session: ${last}`);
     if (c.branch && c.branch !== c.base && c.branch !== 'HEAD') {
@@ -104,8 +99,8 @@ function digest(root) {
     board = [];
   }
   if (!lines.length) lines.push('Board empty.');
-  const count = (m) => board.filter((i) => i.mark === m).length;
-  return { lines, summary: `lifecycle: ${count('~')} in progress, ${count('?')} waiting on you, ${count(' ')} ready` };
+  const n = (k) => (groups ? groups[k].length : 0);
+  return { lines, summary: `lifecycle: ${n('inProgress')} in progress, ${n('waiting')} waiting on you, ${n('startable')} can start, ${n('blocked')} blocked, ${n('inbox')} in the inbox` };
 }
 
 const GOAL_TEMPLATE = path.join(pluginRoot, 'skills', 'setup', 'templates', 'project', '.project-brain', 'goal.md');
@@ -178,7 +173,7 @@ hookInput().then((input) => {
   if (input.source === 'resume' || isWorker(root)) process.exit(0);
   const d = digest(root);
   const prefs = instructions(root);
-  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message; if there is none, offer the in-progress or ready items.\n\n${goal(root)}\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
+  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message as a board item (skill \`run\`); with none, continue your item or \`ws.js take\`.\n\n${goal(root)}\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
   const out = asText
     ? context
     : JSON.stringify({ systemMessage: d.summary, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });

@@ -6,8 +6,8 @@
  */
 
 const TRACKS = ['patch', 'task', 'feature', 'spike'];
-const MARK = { ready: ' ', active: '~', waiting: '?', done: 'x' };
-const LINE = /^- \[( |~|\?|x)\] \*\*([a-z0-9][a-z0-9._-]*)\*\* \((patch|task|feature|spike)\) — (.*)$/;
+const MARK = { inbox: '.', ready: ' ', active: '~', waiting: '?', done: 'x' };
+const LINE = /^- \[( |~|\?|x|\.)\] \*\*([a-z0-9][a-z0-9._-]*)\*\*(?: \((patch|task|feature|spike)\))? — (.*)$/;
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const BOARD = 'lifecycle:board';
 const DONE = 'lifecycle:done';
@@ -21,6 +21,20 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** UTC minute, the `seen:` stamp. */
+function now() {
+  return new Date().toISOString().slice(0, 16);
+}
+
+/** A slug from free text; non-Latin or empty text gets a dated one. Unique against `taken`. */
+function slugify(text, taken = []) {
+  const base = oneLine(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 5).join('-').slice(0, 40).replace(/-+$/, '')
+    || `drop-${now().replace(/\D/g, '').slice(2)}`;
+  let s = base;
+  for (let n = 2; taken.includes(s); n++) s = `${base}-${n}`;
+  return s;
+}
+
 function parseLine(line) {
   const m = LINE.exec(line.trim());
   if (!m) return null;
@@ -30,17 +44,17 @@ function parseLine(line) {
     const i = p.indexOf(': ');
     if (i > 0) fields[p.slice(0, i).trim()] = p.slice(i + 2).trim();
   }
-  return { mark: m[1], slug: m[2], track: m[3], title: title.trim(), fields };
+  return { mark: m[1], slug: m[2], track: m[3] || null, title: title.trim(), fields };
 }
 
-const ORDER = ['branch', 'by', 'since', 'next', 'pr', 'done'];
+const ORDER = ['branch', 'by', 'since', 'seen', 'after', 'waits', 'next', 'pr', 'done'];
 function formatLine(item) {
   const keys = Object.keys(item.fields).sort((a, b) => {
     const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
   const tail = keys.filter((k) => item.fields[k]).map((k) => ` | ${k}: ${item.fields[k]}`).join('');
-  return `- [${item.mark}] **${item.slug}** (${item.track}) — ${item.title}${tail}`;
+  return `- [${item.mark}] **${item.slug}**${item.track ? ` (${item.track})` : ''} — ${item.title}${tail}`;
 }
 
 function fenceRe(name) {
@@ -100,12 +114,23 @@ function checkSlug(slug) {
  * ops: add, start, next, wait, pr, release, done
  */
 function apply(text, op, a) {
-  checkSlug(a.slug);
   const board = loadBoard(text);
   const items = board.items.filter(Boolean);
-  const hit = items.find((it) => it.slug === a.slug);
   const date = a.date || today();
+  if (op === 'inbox') {
+    if (!clean(a.text)) fail('inbox needs the text');
+    a = { ...a, slug: slugify(a.text, [...items.map((i) => i.slug), ...board.done.map((l) => (parseLine(l) || {}).slug)]) };
+    items.push({ mark: MARK.inbox, slug: a.slug, track: null, title: clean(a.text), fields: {} });
+    return save(board, items);
+  }
+  checkSlug(a.slug);
+  const hit = items.find((it) => it.slug === a.slug);
 
+  if (op === 'add' && hit && hit.mark === MARK.inbox) { // triage: an inbox drop becomes a sized item
+    if (!TRACKS.includes(a.track)) fail(`track must be one of ${TRACKS.join(', ')}`);
+    Object.assign(hit, { mark: MARK.ready, track: a.track, title: clean(a.title) || hit.title });
+    return save(board, items);
+  }
   if (op === 'add' || (op === 'start' && !hit)) {
     if (hit) fail(`${a.slug} is already on the board`);
     if (board.done.some((l) => (parseLine(l) || {}).slug === a.slug)) fail(`${a.slug} is already done; pick a new slug`);
@@ -117,11 +142,14 @@ function apply(text, op, a) {
 
   const it = items.find((x) => x.slug === a.slug);
   if (!it) fail(`${a.slug} is not on the board (add it with --track and --title)`);
+  const held = it.mark === MARK.active || it.mark === MARK.waiting;
+  if (op !== 'drop' && op !== 'set' && it.mark === MARK.inbox) fail(`${a.slug} is an inbox drop; size it first (add ${a.slug} --track <t>)`);
+  if (op === 'start' || (held && ['next', 'wait', 'pr', 'set'].includes(op))) it.fields.seen = a.seen || now();
 
   switch (op) {
     case 'start': {
       const mine = Boolean(a.here) && it.fields.branch === a.branch; // re-claim from the claiming branch only
-      if ((it.mark === MARK.active || it.mark === MARK.waiting) && !mine) {
+      if (held && !mine && !a.takeover) {
         fail(`${a.slug} is taken: branch ${it.fields.branch || '?'} by ${it.fields.by || '?'} since ${it.fields.since || '?'}`);
       }
       if (a.track && TRACKS.includes(a.track)) it.track = a.track;
@@ -129,6 +157,27 @@ function apply(text, op, a) {
       Object.assign(it.fields, { branch: a.branch, by: clean(a.by), since: mine ? it.fields.since || date : date });
       break;
     }
+    case 'set': // after / waits / title / track / before (priority); an empty value clears a field
+      if (a.before) {
+        const to = items.findIndex((x) => x.slug === a.before);
+        if (to < 0) fail(`${a.before} is not on the board`);
+        items.splice(items.indexOf(it), 1);
+        items.splice(items.findIndex((x) => x.slug === a.before), 0, it);
+      }
+      if (a.track !== undefined && !TRACKS.includes(a.track)) fail(`track must be one of ${TRACKS.join(', ')}`);
+      if (a.track) it.track = a.track;
+      if (clean(a.title)) it.title = clean(a.title);
+      for (const k of ['after', 'waits']) {
+        if (a[k] === undefined) continue;
+        const v = k === 'after' ? clean(a[k]).split(/[\s,]+/).filter(Boolean).join(',') : clean(a[k]);
+        if (k === 'after') v.split(',').filter(Boolean).forEach(checkSlug);
+        if (v) it.fields[k] = v;
+        else delete it.fields[k];
+      }
+      break;
+    case 'drop':
+      if (held && !a.takeover) fail(`${a.slug} is held by ${it.fields.by || '?'}; release it first`);
+      return save(board, items.filter((x) => x !== it));
     case 'next':
       it.fields.next = clean(a.text);
       if (it.mark === MARK.waiting) it.mark = MARK.active;
@@ -143,7 +192,7 @@ function apply(text, op, a) {
       break;
     case 'release':
       it.mark = MARK.ready;
-      for (const k of ['branch', 'by', 'since']) delete it.fields[k];
+      for (const k of ['branch', 'by', 'since', 'seen']) delete it.fields[k];
       break;
     case 'done': {
       const rest = items.filter((x) => x !== it);
@@ -183,4 +232,17 @@ function dropLine(text, line) {
   return lines.join(eol);
 }
 
-module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, today, TRACKS, MARK, SLUG };
+/** Slugs that are done: in the Done fence, or no longer on the board at all. */
+function isDone(b, slug) {
+  return !b.items.some((i) => i && i.slug === slug) || b.done.some((l) => (parseLine(l) || {}).slug === slug);
+}
+
+/** Why a ready item can't start yet ('' when it can): open `after:` items or a `waits:` reason. */
+function blocker(b, item) {
+  if (item.mark !== MARK.ready || !item.track) return item.mark === MARK.inbox ? 'inbox' : item.mark === MARK.ready ? 'not sized' : 'held';
+  const open = (item.fields.after || '').split(',').filter((s) => s && !isDone(b, s));
+  if (open.length) return `after ${open.join(', ')}`;
+  return item.fields.waits ? `waits: ${item.fields.waits}` : '';
+}
+
+module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, blocker, slugify, today, now, TRACKS, MARK, SLUG };

@@ -47,4 +47,13 @@ function prMerged(c, ref) {
   return pr ? Boolean(pr.merged_at) : null;
 }
 
-module.exports = { repoOf, api, prNumber, prMerged };
+/** Newest PR whose head is `branch`: { number, url, merged, open } or null (none, or gh unavailable). */
+function prForBranch(c, branch) {
+  const r = repoOf(c);
+  if (!r || !branch) return null;
+  const prs = api(`repos/${r.owner}/${r.repo}/pulls?state=all&per_page=5&head=${r.owner}:${encodeURIComponent(branch)}`);
+  const pr = Array.isArray(prs) && prs[0];
+  return pr ? { number: pr.number, url: pr.html_url, merged: Boolean(pr.merged_at), open: pr.state === 'open' } : null;
+}
+
+module.exports = { repoOf, api, prNumber, prMerged, prForBranch };

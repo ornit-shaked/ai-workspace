@@ -2,7 +2,7 @@
 
 Right-sized process for any coding agent: small work stays cheap, big work gets reviewed, agents ask advisor agents instead of you, and every agent sees who works on what.
 
-**Version:** 4.1.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
+**Version:** 4.2.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading: [UPGRADE-4.2.md](UPGRADE-4.2.md) · from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
 
 **See the flow:** open [docs/flow.html](docs/flow.html) in a browser (offline, one file). It is drawn from [tracks.json](tracks.json), the same file the agents follow.
 
@@ -11,9 +11,14 @@ Right-sized process for any coding agent: small work stays cheap, big work gets 
 ## How it works
 
 ```
- session start ─ prime: board from the default branch + always-on rules (no LLM)
+ drop anything ─ ws.js inbox "<text>"   (O or any agent; bugs found mid-task too)
       │
- size the work ─ skill `run` + the size rule
+ session start ─ prime: board + the routine (hook; cloud: node .ai-workspace/lc.js prime)
+      │
+ triage ─ each drop becomes a sized item, a note on one, or lands where it belongs
+      │
+ take ─ ws.js take claims the first item that can start, in a worktree from the fresh default branch
+      │   (or size a new request: skill `run`)
       │
       ├─ Spike    a question      → research (parallel researchers) → decision → new items
       ├─ Patch    ≤3 files        → claim → fix → affected tests → read diff → PR
@@ -21,36 +26,57 @@ Right-sized process for any coding agent: small work stays cheap, big work gets 
       └─ Feature  bigger / risky  → claim → brief → spec → review → architect approves
                                     → plan → review → architect approves → build → qa → review → PR
       │
- you merge ─ the board marks it done
+ ship.js ─ merges the fresh default branch in, tests, push, PR; the item waits on you to review and merge
+      │
+ you merge ─ the board marks it done; items waiting on it can start
 ```
 
 Four ideas carry it:
 
 1. **The size picks the track.** A one-line bug never pays for a spec, sub-agents or a reviewer. Only the chosen track's steps load (`route.js <track>` prints ~10 lines).
 2. **Advisors answer before you are asked.** Read-only agents with fresh context answer from the repo's own sources. You get only what they can't settle, or what only you may decide.
-3. **One board, on the default branch.** Every agent, in every worktree or machine, reads and writes the same `work-state.md` on `master`/`main`, so nobody takes work someone else holds.
+3. **One board, on the default branch, that keeps itself true.** Every agent reads and writes the same `work-state.md` on `master`/`main`, so nobody takes work someone else holds. Scripts write what git and GitHub already know (PR opened, merged, last activity); hooks stop work on the default branch and a stale note.
 4. **The goal and the ADRs carry the intent.** `.project-brain/goal.md` says what good means here (lifetime, priorities, where it runs, what only you decide); agents optimise for that, not for speed alone. Architectural decisions are agent-owned ADRs, written with evidence and checked by the architect, so the next agent knows why.
 
 ## The board (`work-state.md` on the default branch)
 
 ```
-- [~] **fix-login** (patch) — Login fails on Safari | branch: fix-login | by: claude | since: 2026-12-29 | next: write repro test
+- [?] **fix-login** (patch) — Login fails on Safari | branch: fix-login | by: claude | since: 2026-12-29 | seen: 2026-12-29T14:02 | pr: #12 | next: O: review and merge PR #12
 - [?] **pricing** (feature) — Annual plans | branch: pricing | by: codex | since: 2026-12-28 | next: O: annual discount 15% or 20%?
-- [ ] **dark-mode** (task) — Dark theme for settings
+- [ ] **dark-mode** (task) — Dark theme for settings | after: fix-login
+- [ ] **voices** (task) — Hebrew voices | waits: voice credit, resets 2027-01-31
+- [.] **drop-2701021135** — the door in C03 peeks through
 ```
-`[ ]` ready · `[~]` in progress · `[?]` waiting on you (O) · `[x]` done (moved to Done).
+`[.]` inbox drop · `[ ]` ready · `[~]` in progress · `[?]` waiting on you (O) · `[x]` done (moved to Done). Board order is priority. `after:` items that must merge first; `waits:` something outside the repo; `seen:` last board write. An item is free again after `leaseHours` (24) with no board write and no commit on its branch.
 
 `scripts/ws.js` is the only writer. It commits straight onto the default branch with git plumbing (no checkout, no merge) and a compare-and-swap push, retrying on the new tip when another agent wrote first. A branch never edits these files, so PRs never conflict on them. Without a remote it works the same on local branches, since all worktrees share refs.
 
 | Command | Does |
 |---|---|
-| `ws.js` | the board as the default branch has it now (fetches, finishes merged items) |
-| `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new); opens `.worktrees/<slug>`, or keeps your current branch |
-| `ws.js next <slug> "…"` · `wait <slug> "…"` | progress note · question for you |
-| `ws.js pr`, `release`, `done`, `sync` | record PR · give back · finish · finish what merged |
+| `ws.js` | the board now: in progress, waiting on O, can start, blocked, inbox (records PRs and closes merged items by branch first) |
+| `ws.js inbox "…"` | drop anything in; skill `triage` sizes or routes it |
+| `ws.js take [--track t]` | claim the first item that can start (else a silent claim); exit 3 with the reason when none |
+| `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new, or sizes a drop); opens `.worktrees/<slug>` from the fresh default branch, or keeps your current branch |
+| `ws.js add <slug> --track <t>` · `set <slug> --after a,b --waits "…" --before <slug>` · `drop <slug>` | new item or size a drop · blocked-by, waiting, priority ("" clears) · remove |
+| `ws.js next <slug> "…"` · `wait <slug> "…"` · `note <slug> "…"` | where to resume · question for you · longer detail in `.project-brain/items/<slug>.md` |
+| `ws.js pr`, `release`, `done`, `sync`, `migrate` | record PR · give back · finish · finish what merged · archive pre-4.2 sections (their backlog goes to the inbox) |
 | `ws.js log` · `decide` · `lesson` · `drop-lesson` | history line · your standing decision · lesson inbox · remove a processed lesson |
 
-The same rule covers `.project-brain/memory/history.md`, `decisions.md` and `.project-brain/inbox/lessons.md`.
+The same rule covers `.project-brain/memory/history.md`, `decisions.md`, `.project-brain/inbox/lessons.md` and `.project-brain/items/`.
+
+## The routine, enforced
+
+| Step | What makes it happen |
+|---|---|
+| Start from the board, never from memory | SessionStart prints it (on `/clear` too); cloud sessions and Duet threads run `node .ai-workspace/lc.js prime`, from the block setup puts in `CLAUDE.md`/`AGENTS.md` |
+| Claim, fresh worktree from the default branch | `ws.js take` / `start` |
+| Never commit or push on the default branch | `hooks/guard.js` (PreToolUse) denies it |
+| Bugs found mid-task go to the inbox, not into this task | rule, and `ws.js inbox` |
+| Default branch merged in and tests rerun before the PR; PR; board updated | `ship.js` |
+| Board note current when you stop | `hooks/guard.js` (Stop) holds the turn once when a branch has no item, or its commits are newer than its note by `nudgeMinutes` (60) |
+| Done when merged | `ws.js sync`, on every `ws.js` / `take` |
+
+The guard hook is Claude Code only; Devin and Codex follow the same routine from the rules.
 
 ## Advisors (`agents/`)
 
@@ -86,7 +112,8 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `engineering` (+ `standard.md`) | senior-engineer checklist; `standard.md` is the design bar writer and reviewer share |
 | `write-feature` · `write-spec` · `write-plan` | the feature track's three documents in `.features/<slug>/` |
 | `review` (+ `checklists.md`) | independent review: design, footprint, bugs, security, conformance → BROKEN / SYSTEM / OK |
-| `ship` | commit, push, PR, PR on the board |
+| `triage` | every inbox drop becomes a sized item, a note on one, or lands where it belongs |
+| `ship` | handover: default branch merged in, tests, push, PR, board |
 | `prime` · `wrap` | session digest · leave the board and history for the next agent |
 | `record-decision` · `plan-product` · `dream` | ADR or rule · roadmap · turn lessons into rule changes as one PR (wrap triggers it) |
 | `setup` | creates the project files (runs by itself on hosts with hooks) |
@@ -98,7 +125,9 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `scripts/ws.js` | the board and shared memory (above) |
 | `scripts/route.js [track]` | size rule, or one track as a checklist |
 | `scripts/test.js --scope affected\|full` | tests at the step's scope; one line on green, failing lines on red, full log under `.git/lifecycle/test-runs/` |
-| `scripts/ship.js` | push, open or reuse the PR (`gh`), record it on the board |
+| `scripts/ship.js [--scope affected]` | merge the default branch in, tests (full unless told), push, open or reuse the PR (`gh`), item waits on O |
+| `hooks/guard.js` | PreToolUse + Stop guard (above) |
+| `.ai-workspace/lc.js <ws\|prime\|route\|ship\|test\|review>` | project launcher setup installs: runs the installed plugin, else a cached clone (cloud) |
 | `scripts/flow.js` | redraw `docs/flow.html` from `tracks.json` |
 | `scripts/review.js [--lens …] [--print]` | the review on another agent CLI (`review.runner`); exit 3 → use the `reviewer` agent |
 | `scripts/export.js` | install skills, advisors and rules for Codex / Cursor |
@@ -134,7 +163,8 @@ Skills, advisors and rules are user-level; setup adds only the project's own mem
     "qa": { "sources": [".claude/rules/test-purpose.md"] }
   },
   "files": { "decisions": "docs/owner-decisions.md", "adr": "docs/adr", "goal": "wiki/goal.md" },
-  "staleDays": 7,
+  "leaseHours": 24,
+  "nudgeMinutes": 60,
   "review": { "runner": "codex exec -" }
 }
 ```

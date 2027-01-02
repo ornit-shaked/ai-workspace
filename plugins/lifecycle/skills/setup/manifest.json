@@ -1,5 +1,5 @@
 {
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Installation manifest for lifecycle plugin",
   "global_files": [
     {
@@ -12,6 +12,10 @@
     }
   ],
   "project_files": [
+    {
+      "source": "templates/project/.ai-workspace/lc.js",
+      "target": ".ai-workspace/lc.js"
+    },
     {
       "source": "templates/project/.ai-workspace/plugins/lifecycle.md.template",
       "target": ".ai-workspace/plugins/lifecycle.md"
