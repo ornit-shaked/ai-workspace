@@ -66,18 +66,18 @@ function recentMerged(c, base, n = 10) {
     .map((p) => ({ number: p.number, title: p.title, merged: p.merged_at.slice(0, 10), branch: p.head && p.head.ref }));
 }
 
-/** Check runs on a commit: [{ name, status, conclusion, url }] or null. */
-function checks(c, sha) {
+/** The repo's own GitHub Actions runs for a commit (what `.github/workflows` defines): [{ name, status, conclusion, url }] or null. */
+function workflowRuns(c, sha) {
   const r = repoOf(c);
-  const res = r && api(`repos/${r.owner}/${r.repo}/commits/${sha}/check-runs?per_page=100`);
-  return res && Array.isArray(res.check_runs) ? res.check_runs.map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion, url: x.html_url })) : null;
+  const res = r && api(`repos/${r.owner}/${r.repo}/actions/runs?head_sha=${sha}&per_page=50`);
+  return res && Array.isArray(res.workflow_runs) ? res.workflow_runs.map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion, url: x.html_url })) : null;
 }
 
-/** 'pending' | 'green' | 'red' | 'none' for a list of check runs. */
+/** 'pending' | 'green' | 'red' | 'none' for a list of runs. */
 function verdict(runs) {
   if (!runs || !runs.length) return 'none';
   if (runs.some((x) => x.status !== 'completed')) return 'pending';
   return runs.every((x) => ['success', 'neutral', 'skipped'].includes(x.conclusion)) ? 'green' : 'red';
 }
 
-module.exports = { repoOf, api, prNumber, prMerged, prForBranch, recentMerged, checks, verdict };
+module.exports = { repoOf, api, prNumber, prMerged, prForBranch, recentMerged, workflowRuns, verdict };

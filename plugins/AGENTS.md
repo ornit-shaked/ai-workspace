@@ -72,3 +72,4 @@ shared installer contract, then:
 1. Register it in the root `.claude-plugin/marketplace.json`.
 2. List it in the root `README.md`.
 3. Test: `claude plugin marketplace add .` then `claude plugin install <name>@ornit-workspace` in a scratch project.
+- Child processes in plugin scripts and hooks: no shelled-out sleep (use `Atomics.wait`); spawn with `windowsHide: true`. O's machine is Windows.

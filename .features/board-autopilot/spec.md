@@ -16,10 +16,10 @@
 
 ## Session state without an LLM (ADR-0013)
 - No history file: `ws.js recent [n]` = last merged PRs (GitHub), else first-parent log of the default branch.
-- `ws.js checkpoint`: on a work branch, push committed work, claim the branch if unclaimed (slug from the branch, title from the last commit), and when commits are newer than the note, set `next` to `resume from "<last commit>" … [auto]` (plus uncommitted files and the worktree path). SessionEnd starts it detached; wrap runs it; a human can.
-- Prime: who (agent, `LIFECYCLE_ROLE`), board counts, my item and its notes command, else inbox and the next startable item; goal path + owner list; the routine.
+- `ws.js checkpoint`: on a work branch with commits, push them. Only for an active (`~`) item: when commits are newer than the note, `next` = `resume from "<last commit>" … [auto]` (plus uncommitted files and the host name). Waiting, released, done or unclaimed → pushed, board untouched (the Stop guard flags an unclaimed branch). SessionEnd starts it detached (windowsHide); wrap runs it; a human can.
+- Prime: silent outside lifecycle projects; who (agent, `LIFECYCLE_ROLE`), board counts, my item and its notes command, else inbox and the next startable item; goal path + owner list; the routine.
 - Notes: `.project-brain/items/<slug>.md` on the default branch; `ws.js note/notes`; O may edit it directly; `start`/`take` print it; PreCompact keeps item and notes command in the summary.
-- ship checks: `ship.checks` auto → `ci` with `.github/workflows` and a GitHub remote, else `local`. ci: push, PR, poll check runs every 15 s up to `waitMinutes`: green → `wait` for O; red → `next "CI red …"`, exit 1; none after 3 min → local tests; timeout → exit 4, `ship.js --wait` resumes.
+- ship checks: `ship.checks` auto → `ci` with `.github/workflows` and a GitHub remote, else `local`. ci: push, PR, poll the repo's Actions runs for the pushed SHA every 15 s (Atomics.wait) up to `waitMinutes`: green → `wait` for O; red → `next "CI red …"`, exit 1; none after 3 min → local tests; timeout → exit 4. `--wait` polls the PR's head SHA (not a local unpushed commit). Other apps' checks are ignored.
 
 ## Enforcement
 - `ship.js`: refuse default branch / uncommitted; fetch; merge the default branch in (conflict → abort, list files, exit 1); `test.js --scope <full|affected>` (red → exit 1); push; PR; `ws.js pr` + `wait "review and merge PR …"` (an open PR is never a silent claim).

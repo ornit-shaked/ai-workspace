@@ -125,7 +125,8 @@ function start(c, cfg, slug, opt) {
   const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch, takeover: opt.takeover, expect: opt.expect };
   const r = boardEdit(c, cfg, 'start', a, `board: start ${slug}`);
   if (onBranch || opt.worktree === false) {
-    return console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);
+    console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);
+    return printNotes(c, cfg, slug);
   }
   const dir = path.join(mainRoot(c), '.worktrees', slug);
   try {
@@ -157,33 +158,28 @@ function recent(c, n) {
   fetchBase(c);
   const prs = github.recentMerged(c, c.base, n);
   if (prs) return console.log(prs.length ? prs.map((p) => `${p.merged} #${p.number} ${p.title}${p.branch ? ` (${p.branch})` : ''}`).join('\n') : 'no merged PRs yet');
-  console.log(tryGit(['log', '--first-parent', '--no-merges', `-${n}`, '--format=%cs %s', baseRef(c)], { cwd: c.cwd }) || 'no history');
+  console.log(tryGit(['log', '--first-parent', `-${n}`, '-E', '--invert-grep', '--grep=^(board|memory): ', '--format=%cs %s', baseRef(c)], { cwd: c.cwd }) || 'no history');
 }
 
 /**
- * The branch's state, recorded without an LLM (SessionEnd hook, /clear, or by hand): push committed
- * work so others can see and continue it; claim an unclaimed branch; refresh a note older than the last commit.
+ * The branch's state, recorded without an LLM (SessionEnd hook, wrap, or by hand). A script-only writer:
+ * it pushes committed work and refreshes the note of an active item, never creates items or changes a mark.
  */
 function checkpoint(c, cfg) {
   if (!c.branch || c.branch === 'HEAD' || c.branch === c.base) return console.log('checkpoint: not on a work branch');
   const b = board.loadBoard(readShared(c, cfg.files.board));
-  let item = b.items.find((i) => i && i.fields.branch === c.branch);
+  const item = b.items.find((i) => i && i.fields.branch === c.branch);
   const ahead = Number(tryGit(['rev-list', '--count', `${baseRef(c)}..HEAD`], { cwd: c.cwd }) || 0);
-  if (!item && !ahead) return console.log('checkpoint: nothing to record');
+  if (!ahead) return console.log('checkpoint: nothing to record');
+  const pushed = Boolean(c.remote) && tryGit(['push', '-q', '-u', c.remote, `HEAD:refs/heads/${c.branch}`], { cwd: c.cwd, timeout: 60000 }) !== null;
+  if (!item || item.mark !== board.MARK.active) return console.log(`checkpoint: ${c.branch} ${pushed ? 'pushed' : 'not pushed'}${item ? `; ${item.slug} is ${item.mark === board.MARK.waiting ? 'waiting on O' : 'not in progress'}, board left as is` : '; no board item (ws.js start claims it)'}`);
   const dirty = (tryGit(['status', '--porcelain'], { cwd: c.cwd }) || '').split('\n').filter(Boolean).length;
-  let pushed = false;
-  if (ahead && c.remote) pushed = tryGit(['push', '-q', '-u', c.remote, `HEAD:refs/heads/${c.branch}`], { cwd: c.cwd, timeout: 60000 }) !== null;
   const subject = tryGit(['log', '-1', '--format=%s'], { cwd: c.cwd }) || '';
-  if (!item) {
-    const slug = board.slugify(c.branch.replace(/^.*\//, ''), b.items.filter(Boolean).map((i) => i.slug));
-    boardEdit(c, cfg, 'start', { slug, track: 'task', title: subject || c.branch, branch: c.branch, by: agentName(), here: true }, `board: checkpoint claims ${c.branch}`);
-    item = { slug, fields: {} };
-  }
   const tip = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
-  const left = dirty ? `; ${dirty} uncommitted file(s) in ${c.cwd}` : '';
+  const left = dirty ? `; ${dirty} uncommitted file(s) on ${require('os').hostname()}` : '';
   if (tip - 6e4 > board.stamp(item.fields.seen || item.fields.since)) { // stamps are to the minute
-    boardEdit(c, cfg, 'next', { slug: item.slug, text: `resume from "${subject}"${pushed ? ' (pushed)' : ahead ? ' (not pushed)' : ''}${left} [auto]` }, `board: checkpoint ${item.slug}`);
-  } else if (left && item.mark === board.MARK.active && !/\[auto\]$/.test(item.fields.next || '')) {
+    boardEdit(c, cfg, 'next', { slug: item.slug, text: `resume from "${subject}"${pushed ? ' (pushed)' : ' (not pushed)'}${left} [auto]` }, `board: checkpoint ${item.slug}`);
+  } else if (left && !/\[auto\]$/.test(item.fields.next || '')) {
     boardEdit(c, cfg, 'next', { slug: item.slug, text: `${item.fields.next || item.title}${left} [auto]` }, `board: checkpoint ${item.slug}`);
   }
   console.log(`checkpoint ${item.slug}: ${ahead} commit(s) ahead${pushed ? ', pushed' : ''}${dirty ? `, ${dirty} uncommitted` : ''}`);

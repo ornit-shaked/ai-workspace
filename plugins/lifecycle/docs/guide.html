@@ -87,7 +87,7 @@ Owner decides: money or paid services; anything public; …
     <tr><td>Merge master in, push, open the PR, wait for GitHub CI</td><td><code>ship.js</code></td></tr>
     <tr><td>CI green → the item moves to <span class="you">waiting on O</span>; red → it fixes and ships again</td><td><code>ship.js</code></td></tr>
   </table>
-  <p>Tests run on GitHub, not on your machine. Only a repo without CI runs them locally.</p>
+  <p>The full suite runs on GitHub CI; agents still run the affected tests locally while building. A repo without CI runs the full suite locally at ship.</p>
 </section>
 
 <section>
@@ -130,10 +130,10 @@ Owner decides: money or paid services; anything public; …
     <span class="step">next session: "You hold … / Next for you …"</span>
   </div>
   <ul>
-    <li><span class="auto">Automatic:</span> commits are pushed, an unclaimed branch is put on the board, and a note older than the last commit becomes <i>resume from "&lt;last commit&gt;"</i>.</li>
-    <li>Compaction: a hook tells the summary to keep the item and its notes command.</li>
+    <li><span class="auto">Automatic:</span> commits are pushed, and on an item in progress a note older than the last commit becomes <i>resume from "&lt;last commit&gt;"</i>. A question waiting on you stays as it is.</li>
+    <li>Compaction: a hook asks the summary to keep the item and its notes command, and the digest runs again after it.</li>
     <li>Where hooks don't run, <code>ws.js checkpoint</code> by hand does the same, and a claim still counts as alive while its branch gets commits.</li>
-    <li>Uncommitted files stay on that machine; the note names the folder.</li>
+    <li>Uncommitted files stay on that machine; the note names the machine.</li>
   </ul>
 </section>
 

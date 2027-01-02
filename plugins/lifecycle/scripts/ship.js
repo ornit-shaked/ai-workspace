@@ -47,13 +47,12 @@ const localTests = () => {
   if (t.status !== 0) die(`tests red on ${c.branch} with ${c.base} merged in; fix them, commit, then ship again.${t.stderr ? `\n${t.stderr.trim()}` : ''}`);
 };
 
-/** Wait for the PR's checks on GitHub (no LLM tokens while it waits). Exit 0 green, 1 red, 4 still running. */
-function awaitChecks(url) {
-  const sha = git(['rev-parse', 'HEAD'], { cwd: c.cwd });
+/** Wait for the repo's GitHub Actions runs on the pushed commit (no LLM tokens while it waits). Exit 0 green, 1 red, 4 still running. */
+function awaitChecks(url, sha) {
   const end = Date.now() + cfg.ship.waitMinutes * 6e4;
   const appear = Date.now() + 3 * 6e4;
   for (;;) {
-    const runs = github.checks(c, sha);
+    const runs = github.workflowRuns(c, sha);
     const v = github.verdict(runs);
     if (v === 'green') {
       board('wait', slug, `review and merge PR ${url}`);
@@ -76,14 +75,14 @@ function awaitChecks(url) {
       console.log(`CI still running on ${url}. Check again later: ship.js --slug ${slug} --wait`);
       process.exit(4);
     }
-    spawnSync(process.platform === 'win32' ? 'timeout' : 'sleep', [process.platform === 'win32' ? '/t' : '', '15'].filter(Boolean));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000); // sleep without a shell (Windows too)
   }
 }
 
 if (waitOnly) {
   const open = r && github.api(`repos/${r.owner}/${r.repo}/pulls?state=open&head=${r.owner}:${encodeURIComponent(c.branch)}`);
   if (!open || !open[0]) die(`no open PR for ${c.branch}`);
-  awaitChecks(open[0].html_url);
+  awaitChecks(open[0].html_url, open[0].head.sha);
   process.exit(0);
 }
 if (tryGit(['status', '--porcelain', '--untracked-files=no'], { cwd: c.cwd })) die('uncommitted changes; commit them first');
@@ -127,7 +126,7 @@ if (!url) {
   process.exit(0);
 }
 board('pr', slug, url);
-if (mode === 'ci') awaitChecks(url);
+if (mode === 'ci') awaitChecks(url, git(['rev-parse', 'HEAD'], { cwd: c.cwd }));
 else {
   board('wait', slug, `review and merge PR ${url}`);
   console.log(`PR ${url}`);

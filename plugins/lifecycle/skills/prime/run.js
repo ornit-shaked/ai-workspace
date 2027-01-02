@@ -149,9 +149,22 @@ function instructions(root) {
   return body.length > 2048 ? body.slice(0, 2045) + '...' : body;
 }
 
+/** A lifecycle project: the board fence on the default branch, or in the checkout before its first commit. */
+function hasBoard(root) {
+  try {
+    const { ctx, readShared } = require('../../lib/git');
+    const cfg = require('../../lib/config').load(root);
+    const c = ctx(root);
+    const local = path.join(c.cwd, cfg.files.board);
+    return [readShared(c, cfg.files.board, { fetch: false }), fs.existsSync(local) ? fs.readFileSync(local, 'utf-8') : ''].some((t) => t.includes('<!-- lifecycle:board-begin -->'));
+  } catch {
+    return false;
+  }
+}
+
 hookInput().then((input) => {
   const root = process.cwd();
-  if (input.source === 'resume' || isWorker(root)) process.exit(0);
+  if (input.source === 'resume' || isWorker(root) || !hasBoard(root)) process.exit(0);
   const d = digest(root);
   const prefs = instructions(root);
   const context = `Lifecycle digest. Act on the user's message as a board item (skill \`run\`); with none, continue your item or \`ws.js take\`.\n${d.lines.join('\n')}\n${goal(root)}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;

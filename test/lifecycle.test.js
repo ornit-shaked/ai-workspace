@@ -234,6 +234,8 @@ test('prime: silent on resume and for workers; otherwise who you are, your next 
   const hook = (input, extra = {}) => spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: a, env: { ...env, ...extra }, input, encoding: 'utf-8' });
   assert.strictEqual(hook('{"source":"resume"}').stdout, '');
   assert.strictEqual(hook('{"source":"startup"}', { LIFECYCLE_ROLE: 'worker' }).stdout, '');
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-plain-'));
+  assert.strictEqual(spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: plain, env, input: '{}', encoding: 'utf-8' }).stdout, '', 'silent outside lifecycle projects');
   const out = JSON.parse(hook('{"source":"startup"}').stdout);
   assert.match(out.systemMessage, /0 in progress, 0 waiting on O, 1 can start, 0 blocked, 0 in the inbox/);
   const ctxt = out.hookSpecificOutput.additionalContext;
@@ -577,26 +579,37 @@ test('board 4.2: stamps are UTC; a takeover fails when the claim moved; unknown 
   assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n- firebase: later\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| Feature | a |\n|---|---|\n| **auth** - Auth | ✅ |\n| **pay** - Pay | ⬜ |\n<!-- lifecycle:features-end -->\n'), ['firebase: later', 'feature pay - Pay (open in the old Features table)']);
 });
 
-test('checkpoint: pushes the branch, claims an unclaimed one, refreshes a stale note; recent falls back to git', () => {
+test('checkpoint: pushes the branch, refreshes a stale note of an active item, never changes marks or adds items; recent skips board commits', () => {
   const { a } = setup();
-  ws(a, 'add', 'z', '--track', 'task', '--title', 'Z');
+  ws(a, 'add', 'tap', '--track', 'task', '--title', 'Tap');
   git(a, 'pull', '-q', '--ff-only');
   git(a, 'checkout', '-q', '-b', 'feat/tap');
   fs.writeFileSync(path.join(a, 't.js'), 't');
   git(a, 'add', 't.js');
   git(a, 'commit', '-qm', 'tap fix half done');
   let r = ws(a, 'checkpoint');
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /checkpoint tap: 1 commit\(s\) ahead, pushed/);
+  assert.match(r.stdout, /feat\/tap pushed; no board item/);
   assert.strictEqual(git(a, 'rev-parse', 'HEAD'), git(a, 'rev-parse', 'origin/feat/tap'));
-  assert.match(remoteFile(a, 'work-state.md'), /\*\*tap\*\* \(task\) — tap fix half done \| branch: feat\/tap .*next: resume from "tap fix half done" \(pushed\) \[auto\]/);
+  assert.ok(!/feat\/tap/.test(remoteFile(a, 'work-state.md')), 'no item created');
+  ws(a, 'start', 'tap');
   ws(a, 'next', 'tap', 'write the test');
   fs.writeFileSync(path.join(a, 'u.js'), 'u');
+  ws(a, 'checkpoint');
+  assert.match(remoteFile(a, 'work-state.md'), new RegExp(`next: write the test; 1 uncommitted file\\(s\\) on ${os.hostname()} \\[auto\\]`));
+  fs.rmSync(path.join(a, 'u.js'));
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'second step'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 36e5).toISOString() } });
   r = ws(a, 'checkpoint');
-  assert.match(remoteFile(a, 'work-state.md'), /next: write the test; 1 uncommitted file\(s\) in .* \[auto\]/);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(remoteFile(a, 'work-state.md'), /next: resume from "second step" \(pushed\) \[auto\]/);
+  ws(a, 'wait', 'tap', 'which colour?');
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'wip'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 72e5).toISOString() } });
+  assert.match(ws(a, 'checkpoint').stdout, /waiting on O, board left as is/);
+  assert.match(remoteFile(a, 'work-state.md'), /\[\?\] \*\*tap\*\* .*next: O: which colour\?/);
   git(a, 'checkout', '-q', 'master');
   assert.match(ws(a, 'checkpoint').stdout, /not on a work branch/);
-  assert.match(ws(a, 'recent', '3').stdout, /board: /, 'git fallback lists the default branch');
+  const rec = ws(a, 'recent', '3').stdout;
+  assert.match(rec, /init/);
+  assert.ok(!/board: /.test(rec), 'board bookkeeping is not history');
   const gh = require(path.join(L, 'lib', 'github.js'));
   assert.strictEqual(gh.verdict([]), 'none');
   assert.strictEqual(gh.verdict([{ status: 'in_progress' }, { status: 'completed', conclusion: 'success' }]), 'pending');

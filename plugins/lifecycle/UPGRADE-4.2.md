@@ -16,7 +16,7 @@ It writes to the default branch in one commit, like every board write: old work-
 | Backlog sections edited by hand | `ws.js inbox "…"`; skill `triage` sizes or routes each drop |
 | ship pushed whatever the branch had | ship merges the fresh default branch in and runs the tests first |
 | Nothing stopped a commit on master | guard hook denies it |
-| `ship.js` ran the tests on your machine | GitHub CI runs them; ship waits for the verdict (`ship.checks`) |
+| `ship.js` ran the full suite on your machine | GitHub CI runs it; ship waits for the verdict (`ship.checks`); affected tests still run locally while building |
 | `wrap` wrote history and free-form lessons | merged PRs are the history (`ws.js recent`); lessons only from review findings; `/clear` runs `ws.js checkpoint` |
 | Prime printed the goal, the whole board and the last session | who you are, your next task, goal path; the rest behind `ws.js` / `ws.js recent` |
 | Feedback lived in the chat and died on `/clear` | `.project-brain/items/<slug>.md`: `ws.js note`/`notes`, or edit it on the default branch |

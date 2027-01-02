@@ -61,7 +61,7 @@ Four ideas carry it:
 | `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new, or sizes a drop); opens `.worktrees/<slug>` from the fresh default branch, or keeps your current branch |
 | `ws.js add <slug> --track <t>` · `set <slug> --after a,b --waits "…" --before <slug>` · `drop <slug>` | new item or size a drop · blocked-by, waiting, priority ("" clears) · remove |
 | `ws.js next <slug> "…"` · `wait <slug> "…"` · `note <slug> "…"` · `notes <slug>` | where to resume · question for you · add to / print `.project-brain/items/<slug>.md` (your feedback; edit it on the default branch too) |
-| `ws.js checkpoint` · `recent [n]` | record the branch's state without an LLM (push, claim, refresh a stale note; SessionEnd runs it) · last merged PRs: what happened lately |
+| `ws.js checkpoint` · `recent [n]` | record the branch's state without an LLM (push, refresh a stale note; SessionEnd runs it) · last merged PRs: what happened lately |
 | `ws.js pr`, `release`, `done`, `sync`, `migrate` | record PR · give back · finish · finish what merged · once per project: archive old sections (open lines to the inbox), add the launcher and the routine block |
 | `ws.js decide` · `lesson` · `drop-lesson` · `log` | your standing decision · lesson inbox (review SYSTEM lines) · remove a processed lesson · old history file (kept for pre-4.2 projects) |
 

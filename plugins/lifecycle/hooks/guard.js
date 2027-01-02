@@ -96,7 +96,7 @@ input().then((ev) => {
   if (ev.hook_event_name === 'SessionEnd') {
     if (onBase) process.exit(0);
     const { spawn } = require('child_process');
-    spawn(process.execPath, [path.resolve(__dirname, '..', 'scripts', 'ws.js'), 'checkpoint'], { cwd: c.cwd, detached: true, stdio: 'ignore' }).unref();
+    spawn(process.execPath, [path.resolve(__dirname, '..', 'scripts', 'ws.js'), 'checkpoint'], { cwd: c.cwd, detached: true, stdio: 'ignore', windowsHide: true }).unref();
     process.exit(0);
   }
   if (ev.hook_event_name === 'PreCompact') {
