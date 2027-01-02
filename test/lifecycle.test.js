@@ -6,6 +6,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
+process.env.TZ = 'Asia/Jerusalem'; // board stamps are UTC; a non-UTC zone catches local-time parsing (children inherit it)
+
 const L = path.join(__dirname, '..', 'plugins', 'lifecycle');
 const board = require(path.join(L, 'lib', 'board.js'));
 
@@ -37,11 +39,11 @@ test('board: add, start, next, wait, pr, done round-trip and keeps CRLF', () => 
   t = board.apply(t, 'start', { slug: 'x', branch: 'x', by: 'claude', date: '2026-12-29' });
   t = board.apply(t, 'next', { slug: 'x', text: 'tests' });
   t = board.apply(t, 'wait', { slug: 'x', text: 'which?' });
-  assert.match(t, /\[\?\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| by: claude \| since: 2026-12-29 \| seen: [\d:T-]+ \| next: O: which\?/);
+  assert.match(t, /\[\?\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| by: claude \| since: 2026-12-29 \| seen: [\d:TZ-]+ \| next: O: which\?/);
   t = board.apply(t, 'pr', { slug: 'x', text: '#3' });
   t = board.apply(t, 'done', { slug: 'x', date: '2026-12-30' });
   assert.ok(!/\r?\n- \[\?\]/.test(t));
-  assert.match(t, /<!-- lifecycle:done-begin -->\r\n- \[x\] \*\*x\*\* \(task\) — Do \/ x \| pr: #3 \| done: 2026-12-30\r\n/);
+  assert.match(t, /<!-- lifecycle:done-begin -->\r\n- \[x\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| pr: #3 \| done: 2026-12-30\r\n/);
   assert.ok(!/[^\r]\n/.test(t), 'only CRLF line endings');
 });
 
@@ -400,7 +402,7 @@ test('board 4.2: inbox drops, sizing, after/waits/before, drop; seen only on hel
   assert.deepStrictEqual(board.loadBoard(t).items.filter(Boolean).map((i) => i.slug), ['later', drops[0].slug, 'fix-login-fails-on-safari']);
   t = board.apply(t, 'drop', { slug: drops[0].slug });
   t = board.apply(t, 'start', { slug: 'later', branch: 'later', by: 'a' });
-  assert.match(t, /\*\*later\*\* \(task\) — Later \| branch: later \| by: a \| since: [\d-]+ \| seen: [\d:T-]+/);
+  assert.match(t, /\*\*later\*\* \(task\) — Later \| branch: later \| by: a \| since: [\d:TZ-]+ \| seen: [\d:TZ-]+/);
   assert.throws(() => board.apply(t, 'drop', { slug: 'later' }), /held/);
 });
 
@@ -436,7 +438,9 @@ test('ws inbox, note and migrate write the default branch only', () => {
   assert.match(wsText, /^# Work State — kv\n/);
   assert.match(wsText, /- \[ \] \*\*x\*\* \(task\) — X\n- \[\.\] \*\*idea-shared-phrase-library\*\* — idea Shared phrase library\n/);
   assert.match(remoteFile(a, '.project-brain/archive/work-state-legacy.md'), /old prose/);
-  assert.match(ws(a, 'migrate').stdout, /nothing to move/);
+  assert.match(remoteFile(a, 'CLAUDE.md'), /lifecycle:routine-begin[\s\S]*lc\.js prime/);
+  assert.match(remoteFile(a, '.ai-workspace/lc.js'), /lifecycle launcher/);
+  assert.match(ws(a, 'migrate').stdout, /nothing to change/);
   ws(a, 'inbox', 'C03: the door peeks');
   assert.strictEqual(ws(a, 'note', 'x', 'feedback: too fast').status, 0);
   assert.match(remoteFile(a, '.project-brain/items/x.md'), /^# x\n\n---\n\d{4}-\d\d-\d\d \| feedback: too fast$/);
@@ -454,6 +458,12 @@ test('guard: no commits on the default branch; Stop holds once for unclaimed or 
   assert.match(pre('git commit -qm x'), /"permissionDecision":"deny"/);
   assert.match(pre('git push'), /deny/);
   assert.strictEqual(pre('git status'), '');
+  assert.strictEqual(pre('grep -n "git push origin master" README.md'), '', 'text in another command');
+  assert.match(pre('git push origin HEAD'), /deny/);
+  git(a, 'worktree', 'add', '-q', '-b', 'wtb', path.join(a, '..', 'wt'));
+  assert.strictEqual(pre('cd ../wt && git commit -qm x'), '', 'commit in a worktree from a master cwd');
+  assert.strictEqual(pre('git -C ../wt commit -qm x'), '');
+  assert.strictEqual(pre('git push -u origin master-fix'), '');
   const stop = (extra = {}) => guard({ hook_event_name: 'Stop', ...extra }).stdout;
   fs.appendFileSync(path.join(a, 'work-state.md'), 'x\n');
   assert.match(stop(), /"decision":"block".*changed on master/);
@@ -510,16 +520,13 @@ test('ship: merges the default branch in and runs tests before pushing; a confli
   assert.match(r.stderr, /tests red on s/);
 });
 
-test('setup: routine block in CLAUDE.md or AGENTS.md, once; launcher runs the plugin scripts', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-rb-'));
-  const { routineBlock } = require(path.join(L, 'skills/setup/hooks.js'));
-  fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Agents\r\n');
-  routineBlock(dir);
-  routineBlock(dir);
-  const text = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf-8');
-  assert.strictEqual(text.match(/lifecycle:routine-begin/g).length, 1);
-  assert.match(text, /^# Agents\r\n\r\n<!-- lifecycle:routine-begin -->\r\n/);
-  assert.ok(!fs.existsSync(path.join(dir, 'CLAUDE.md')));
+test('routine: block in CLAUDE.md or AGENTS.md, once; launcher runs the plugin scripts', () => {
+  const routine = require(path.join(L, 'lib', 'routine.js'));
+  assert.strictEqual(routine.target((f) => f === 'AGENTS.md'), 'AGENTS.md');
+  assert.strictEqual(routine.target(() => false), 'CLAUDE.md');
+  const once = routine.withBlock('# Agents\r\n');
+  assert.strictEqual(routine.withBlock(once), once);
+  assert.match(once, /^# Agents\r\n\r\n<!-- lifecycle:routine-begin -->\r\n/);
   const { a } = setup();
   const lc = spawnSync(process.execPath, [path.join(L, 'skills/setup/templates/project/.ai-workspace/lc.js'), 'ws', 'add', 'q', '--track', 'spike', '--title', 'Q'], { cwd: a, env: { ...env, LIFECYCLE_HOME: L }, encoding: 'utf-8' });
   assert.strictEqual(lc.status, 0, lc.stderr);
@@ -528,7 +535,7 @@ test('setup: routine block in CLAUDE.md or AGENTS.md, once; launcher runs the pl
 
 test('github: prForBranch reads the newest PR for a branch through gh', { skip: process.platform === 'win32' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-gh-'));
-  fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/args"\necho \'[{"number":66,"html_url":"https://github.com/o/r/pull/66","merged_at":"2027-01-01T20:05:49Z","state":"closed"}]\'\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/args"\necho \'[{"number":66,"html_url":"https://github.com/o/r/pull/66","merged_at":"2027-01-01T20:05:49Z","created_at":"2027-01-01T16:01:00Z","state":"closed"}]\'\n', { mode: 0o755 });
   const gh = require(path.join(L, 'lib', 'github.js'));
   const repo = path.join(dir, 'repo');
   git(dir, 'init', '-q', 'repo');
@@ -536,9 +543,23 @@ test('github: prForBranch reads the newest PR for a branch through gh', { skip: 
   const old = process.env.PATH;
   process.env.PATH = `${dir}:${old}`;
   try {
-    assert.deepStrictEqual(gh.prForBranch({ cwd: repo, remote: 'origin' }, 'fix/tap'), { number: 66, url: 'https://github.com/o/r/pull/66', merged: true, open: false });
+    assert.deepStrictEqual(gh.prForBranch({ cwd: repo, remote: 'origin' }, 'fix/tap'), { number: 66, url: 'https://github.com/o/r/pull/66', merged: true, open: false, created: '2027-01-01T16:01:00Z' });
     assert.match(fs.readFileSync(path.join(dir, 'args'), 'utf-8'), /head=o:fix%2Ftap/);
   } finally {
     process.env.PATH = old;
   }
+});
+
+test('board 4.2: stamps are UTC; a takeover fails when the claim moved; unknown after fails; Done keeps the branch', () => {
+  assert.strictEqual(board.stamp('2027-01-02T10:00'), Date.UTC(2027, 0, 2, 10), 'pre-Z stamp read as UTC');
+  assert.strictEqual(board.stamp('2027-01-02T10:00Z'), Date.UTC(2027, 0, 2, 10));
+  assert.strictEqual(board.stamp(''), 0);
+  assert.match(board.now(), /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/);
+  let t = board.apply('', 'start', { slug: 's', track: 'task', title: 'S', branch: 's', by: 'a', seen: 'T1' });
+  assert.throws(() => board.apply(t, 'start', { slug: 's', branch: 's', by: 'b', takeover: true, expect: 'T0' }), /became active/);
+  assert.doesNotThrow(() => board.apply(t, 'start', { slug: 's', branch: 's', by: 'b', takeover: true, expect: 'T1' }));
+  assert.throws(() => board.apply(t, 'set', { slug: 's', after: 'typo' }), /neither on the board nor done/);
+  t = board.apply(t, 'done', { slug: 's', date: '2027-01-02' });
+  assert.match(t, /- \[x\] \*\*s\*\* \(task\) — S \| branch: s \| done: 2027-01-02/);
+  assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n- firebase: later\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| Feature | a |\n|---|---|\n| **auth** - Auth | ✅ |\n| **pay** - Pay | ⬜ |\n<!-- lifecycle:features-end -->\n'), ['firebase: later', 'feature pay - Pay (open in the old Features table)']);
 });

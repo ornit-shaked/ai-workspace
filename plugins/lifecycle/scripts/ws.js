@@ -10,7 +10,7 @@
  *   ws.js set   <slug> [--after a,b] [--waits "<why>"] [--before <slug>] [--title "<t>"] [--track <t>]   "" clears
  *   ws.js drop  <slug>                             remove an item (a routed or duplicate drop)
  *   ws.js note  <slug> "<text>"                    detail line in the item's notes file (feedback, where to resume)
- *   ws.js migrate                                  move pre-4.2 sections to the archive file; their backlog to the inbox
+ *   ws.js migrate                                  once: old sections archived, their open work to the inbox; launcher + routine block
  *   ws.js start <slug> [--track <t> --title "<t>"] [--branch <b>] [--no-worktree]
  *                                                  claim it; open a worktree unless already on a branch
  *   ws.js next  <slug> "<next step>"               progress note other agents (and you) see
@@ -29,6 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const board = require('../lib/board');
 const view = require('../lib/view');
+const routine = require('../lib/routine');
 const { agentName } = require('../lib/agent');
 const { ctx, tryGit, git, fetchBase, baseRef, readShared, updateShared, isAncestor } = require('../lib/git');
 const config = require('../lib/config');
@@ -77,7 +78,9 @@ function sync(c, cfg, { quiet } = {}) {
   const base = baseRef(c);
   let n = 0;
   for (const i of items.filter((x) => x.fields.branch || x.fields.pr)) {
-    const pr = github.prForBranch(c, i.fields.branch);
+    const found = github.prForBranch(c, i.fields.branch);
+    // a branch reused for a new item must not inherit the last item's PR
+    const pr = found && (`#${found.number}` === i.fields.pr || board.stamp(found.created) >= board.stamp(i.fields.since)) ? found : null;
     let merged = pr ? pr.merged : i.fields.pr ? github.prMerged(c, i.fields.pr) : null;
     if (merged === null && i.fields.pr) { // no GitHub: a recorded PR's branch inside the default branch
       const br = i.fields.branch;
@@ -117,7 +120,7 @@ function start(c, cfg, slug, opt) {
   const onBranch = c.branch && c.branch !== 'HEAD' && c.branch !== c.base;
   if (!onBranch && opt.worktree === false) die(`you are on ${c.branch}; --no-worktree needs a mission branch checked out`);
   const branch = opt.branch || (onBranch ? c.branch : slug);
-  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch, takeover: opt.takeover };
+  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch, takeover: opt.takeover, expect: opt.expect };
   const r = boardEdit(c, cfg, 'start', a, `board: start ${slug}`);
   if (onBranch || opt.worktree === false) {
     return console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);
@@ -147,34 +150,42 @@ function take(c, cfg, opt) {
   const silent = g.inProgress.filter((i) => fits(i) && view.isStale(c, cfg, i) && fresh(i)).sort((x, y) => view.lastActive(c, x) - view.lastActive(c, y))[0];
   if (silent) {
     console.log(`taking over ${silent.slug}: no activity for ${cfg.leaseHours}h (was ${silent.fields.by || '?'}); next: ${silent.fields.next || '-'}`);
-    return start(c, cfg, silent.slug, { ...opt, branch: silent.fields.branch, takeover: true });
+    return start(c, cfg, silent.slug, { ...opt, branch: silent.fields.branch, takeover: true, expect: silent.fields.seen || silent.fields.since });
   }
   const why = [...g.blocked.map((i) => `${i.slug}: ${board.blocker(b, i)}`), ...(g.inbox.length ? [`${g.inbox.length} inbox drop(s) to triage`] : [])];
   console.log(`nothing to start${why.length ? ` (${why.join('; ')})` : ''}`);
   process.exit(3);
 }
 
-/** Pre-4.2 work-state: keep title, Board and Done; archive the rest; old backlog lines become inbox drops. */
+/**
+ * Once per project (idempotent): pre-4.2 sections go to the archive and their open work to the
+ * inbox; the launcher and the routine block land on the default branch for hookless sessions.
+ */
 function migrate(c, cfg) {
-  const edits = {};
+  const has = (f) => Boolean(readShared(c, f, { fetch: false }));
+  const agentFile = routine.target(has);
   let moved = '';
   let drops = [];
-  edits[cfg.files.board] = (t) => {
-    const b = board.loadBoard(t);
-    const fence = (n) => new RegExp(`<!-- lifecycle:${n}-begin -->[\\s\\S]*?<!-- lifecycle:${n}-end -->`);
-    const bl = /<!-- lifecycle:backlog-begin -->\r?\n([\s\S]*?)<!-- lifecycle:backlog-end -->/.exec(t);
-    drops = bl ? bl[1].split(/\r?\n/).map((l) => /^- \[ \] (.+)/.exec(l)).filter(Boolean).map((m) => m[1].replace(/\*\*/g, '')) : [];
-    const title = (/^# .*$/m.exec(t) || ['# Work State'])[0];
-    moved = b.text.replace(fence('board'), '').replace(fence('done'), '').replace(title, '').replace(/^The shared board[\s\S]*?(\n\s*\n|$)/m, '').replace(/^## (Board|Done)\s*$/gm, '').trim();
-    if (!moved) return t;
-    const fenced = (n, ls) => `<!-- lifecycle:${n}-begin -->\n${ls.map((l) => `${l}\n`).join('')}<!-- lifecycle:${n}-end -->`;
-    let out = `${title}\n\nThe shared board: changes only through \`ws.js\`, on the default branch. Older sections: ${cfg.files.archive}.\n\n## Board\n\n${fenced('board', b.raw)}\n\n## Done\n\n${fenced('done', b.done)}\n`;
-    for (const d of drops) out = board.apply(out, 'inbox', { text: d.length > 120 ? `${d.slice(0, 117)}...` : d });
-    return out;
+  const edits = {
+    [cfg.files.board]: (t) => {
+      const b = board.loadBoard(t);
+      const fence = (n) => new RegExp(`<!-- lifecycle:${n}-begin -->[\\s\\S]*?<!-- lifecycle:${n}-end -->`);
+      const title = (/^# .*$/m.exec(t) || ['# Work State'])[0];
+      moved = b.text.replace(fence('board'), '').replace(fence('done'), '').replace(title, '').replace(/^The shared board[\s\S]*?(\n\s*\n|$)/m, '').replace(/^## (Board|Done)\s*$/gm, '').trim();
+      if (!moved) return t;
+      drops = board.legacyOpen(t).filter((d) => !b.items.some((i) => i && d.includes(i.slug)));
+      const fenced = (n, ls) => `<!-- lifecycle:${n}-begin -->\n${ls.map((l) => `${l}\n`).join('')}<!-- lifecycle:${n}-end -->`;
+      let out = `${title}\n\nThe shared board: changes only through \`ws.js\`, on the default branch. Older sections: ${cfg.files.archive}.\n\n## Board\n\n${fenced('board', b.raw)}\n\n## Done\n\n${fenced('done', b.done)}\n`;
+      for (const d of drops) out = board.apply(out, 'inbox', { text: d.length > 140 ? `${d.slice(0, 110)}… (whole: archive)` : d });
+      return out;
+    },
+    [cfg.files.archive]: (t) => (moved ? `${t || '# Work-state sections archived by ws.js migrate\n'}\n## ${board.today()}\n\n${moved}\n` : t),
+    [routine.LAUNCHER]: () => routine.launcherText(),
+    [agentFile]: (t) => routine.withBlock(t),
   };
-  edits[cfg.files.archive] = (t) => (moved ? `${t || '# Work-state sections archived by ws.js migrate\n'}\n## ${board.today()}\n\n${moved}\n` : t);
   const r = updateShared(c, edits, 'board: migrate to 4.2');
-  console.log(r.changed ? `migrated on ${where(c, r)}: old sections in ${cfg.files.archive}${drops.length ? `, ${drops.length} backlog lines in the inbox` : ''}` : 'migrate: nothing to move');
+  const what = [moved && `old sections in ${cfg.files.archive}`, drops.length && `${drops.length} open lines in the inbox`, `${routine.LAUNCHER} and the routine in ${agentFile}`].filter(Boolean).join(', ');
+  console.log(r.changed ? `migrated on ${where(c, r)}: ${what}` : 'migrate: nothing to change');
 }
 
 function main() {

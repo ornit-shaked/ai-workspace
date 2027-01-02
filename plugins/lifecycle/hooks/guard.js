@@ -9,6 +9,8 @@
  *     - the branch has commits newer than its board item's `seen:` by more than nudgeMinutes.
  * Silent outside lifecycle projects (no board on the default branch) and for workers.
  */
+const os = require('os');
+const path = require('path');
 const { ctx, tryGit, readShared } = require('../lib/git');
 const board = require('../lib/board');
 const config = require('../lib/config');
@@ -33,10 +35,48 @@ function input() {
 }
 
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`, () => process.exit(0));
-const WS = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/ws.js"'.replace('${CLAUDE_PLUGIN_ROOT}', require('path').resolve(__dirname, '..'));
+const WS = `node "${path.resolve(__dirname, '..', 'scripts', 'ws.js')}"`;
+
+/** The git commits and pushes a shell command runs, each with the directory it runs in (`cd x &&`, `git -C x`). */
+function gitCalls(cmd, cwd) {
+  const calls = [];
+  let dir = cwd;
+  for (const part of cmd.split(/&&|\|\||;|\||\n/)) {
+    const p = part.trim();
+    const cd = /^cd\s+(["']?)([^"'\s]+)\1$/.exec(p);
+    if (cd) dir = path.resolve(dir, cd[2].replace(/^~(?=\/|$)/, os.homedir()));
+    const g = /^git\s+(?:-C\s+(["']?)([^"'\s]+)\1\s+)?(commit|push)\b(.*)$/.exec(p);
+    if (g) calls.push({ dir: g[2] ? path.resolve(dir, g[2]) : dir, verb: g[3], args: g[4].trim().split(/\s+/).filter((a) => a && !a.startsWith('-')) });
+  }
+  return calls;
+}
+
+/** Whether this call lands work on the default branch of its repository. */
+function toBase(call) {
+  let c;
+  try {
+    c = ctx(call.dir);
+  } catch {
+    return null;
+  }
+  if (!readShared(c, config.load(c.cwd).files.board, { fetch: false }).includes('<!-- lifecycle:board-begin -->')) return null;
+  const onBase = c.branch === c.base;
+  if (call.verb === 'commit') return onBase ? c : null;
+  const refs = call.args.slice(1); // after the remote
+  if (!refs.length) return onBase ? c : null;
+  return refs.some((r) => {
+    const dst = r.replace(/^\+/, '').split(':').pop() || r.split(':')[0];
+    return dst === c.base || dst === `refs/heads/${c.base}` || (onBase && (dst === 'HEAD' || dst === '@'));
+  }) ? c : null;
+}
 
 input().then((ev) => {
   if (process.env.LIFECYCLE_ROLE === 'worker') process.exit(0);
+  if (ev.hook_event_name === 'PreToolUse') {
+    const hit = gitCalls(String((ev.tool_input || {}).command || ''), ev.cwd || process.cwd()).map(toBase).find(Boolean);
+    if (!hit) process.exit(0);
+    return out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `Work never lands on ${hit.base} directly in this project. Claim the work with ${WS} start <slug> --track <t> --title "<title>" (it opens a worktree from ${hit.base}); ship.js opens the PR; O merges.` } });
+  }
   let c;
   try {
     c = ctx(ev.cwd || process.cwd());
@@ -48,14 +88,6 @@ input().then((ev) => {
   if (!text.includes('<!-- lifecycle:board-begin -->')) process.exit(0); // not a lifecycle project
   const onBase = c.branch === c.base;
 
-  if (ev.hook_event_name === 'PreToolUse') {
-    const cmd = String((ev.tool_input || {}).command || '');
-    const commit = /\bgit\s+(?:-C\s+\S+\s+)?commit\b/.test(cmd) && onBase;
-    const push = /\bgit\s+(?:-C\s+\S+\s+)?push\b/.test(cmd) && (new RegExp(`[\\s:]${c.base}\\b`).test(cmd) || (onBase && !/\bpush\b.*\s[^-\s]\S*\s+\S/.test(cmd)));
-    if (!commit && !push) process.exit(0);
-    return out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `Work never lands on ${c.base} directly in this project. Claim the work with ${WS} start <slug> --track <t> --title "<title>" (it opens a worktree from ${c.base}); ship.js opens the PR; O merges.` } });
-  }
-
   if (ev.hook_event_name !== 'Stop' || ev.stop_hook_active) process.exit(0);
   const block = (reason) => out({ decision: 'block', reason });
   if (onBase) {
@@ -65,14 +97,16 @@ input().then((ev) => {
     process.exit(0);
   }
   if (!c.branch || c.branch === 'HEAD') process.exit(0);
-  const item = board.loadBoard(text).items.find((i) => i && i.fields.branch === c.branch && i.mark !== board.MARK.done);
+  const b = board.loadBoard(text);
+  const item = b.items.find((i) => i && i.fields.branch === c.branch);
+  if (!item && b.done.some((l) => ((board.parseLine(l) || {}).fields || {}).branch === c.branch)) process.exit(0); // finished work (e.g. squash-merged)
   const ahead = Number(tryGit(['rev-list', '--count', `${c.remote ? `refs/remotes/${c.remote}/` : 'refs/heads/'}${c.base}..HEAD`], { cwd: c.cwd }) || 0);
   if (!item) {
     if (!ahead) process.exit(0);
     return block(`Branch ${c.branch} has ${ahead} commit(s) and no board item, so other agents can't see it. ${WS} start <slug> --track <t> --title "<title>" claims it here.`);
   }
   const tip = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
-  const seen = Date.parse(item.fields.seen || item.fields.since || '') || 0;
+  const seen = board.stamp(item.fields.seen || item.fields.since);
   if (tip - seen <= cfg.nudgeMinutes * 6e4) process.exit(0);
   return block(`The board's note for ${item.slug} is older than your last commit, so the next session would resume from stale text. ${WS} next ${item.slug} "<exact next step>" updates it (or wait / release).`);
 });

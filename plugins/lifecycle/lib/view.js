@@ -9,7 +9,7 @@ const { tryGit } = require('./git');
 /** Last activity on an item: newest of its `seen:`/`since:` stamp and its branch's last commit (ms). */
 function lastActive(c, item) {
   const f = item.fields;
-  const stamp = Date.parse(f.seen || f.since || '') || 0;
+  const stamp = board.stamp(f.seen || f.since);
   if (!f.branch) return stamp;
   const refs = [`refs/remotes/${c.remote}/${f.branch}`, `refs/heads/${f.branch}`];
   const tips = refs.map((r) => Number(tryGit(['log', '-1', '--format=%ct', r, '--'], { cwd: c.cwd })) * 1000 || 0);

@@ -21,9 +21,15 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** UTC minute, the `seen:` stamp. */
+/** UTC minute, the `seen:`/`since:` stamp. */
 function now() {
-  return new Date().toISOString().slice(0, 16);
+  return `${new Date().toISOString().slice(0, 16)}Z`;
+}
+
+/** A board stamp in ms: `YYYY-MM-DD` (UTC midnight), `…THH:MMZ`, or a pre-Z `…THH:MM` read as UTC. 0 when absent. */
+function stamp(v) {
+  if (!v) return 0;
+  return Date.parse(/T\d\d:\d\d$/.test(v) ? `${v}Z` : v) || 0;
 }
 
 /** A slug from free text; non-Latin or empty text gets a dated one. Unique against `taken`. */
@@ -144,6 +150,7 @@ function apply(text, op, a) {
   if (!it) fail(`${a.slug} is not on the board (add it with --track and --title)`);
   const held = it.mark === MARK.active || it.mark === MARK.waiting;
   if (op !== 'drop' && op !== 'set' && it.mark === MARK.inbox) fail(`${a.slug} is an inbox drop; size it first (add ${a.slug} --track <t>)`);
+  if (op === 'start' && a.takeover && (it.fields.seen || it.fields.since) !== a.expect) fail(`${a.slug} became active again; take another item`);
   if (op === 'start' || (held && ['next', 'wait', 'pr', 'set'].includes(op))) it.fields.seen = a.seen || now();
 
   switch (op) {
@@ -154,7 +161,7 @@ function apply(text, op, a) {
       }
       if (a.track && TRACKS.includes(a.track)) it.track = a.track;
       it.mark = MARK.active;
-      Object.assign(it.fields, { branch: a.branch, by: clean(a.by), since: mine ? it.fields.since || date : date });
+      Object.assign(it.fields, { branch: a.branch, by: clean(a.by), since: mine ? it.fields.since || date : a.date || now() });
       break;
     }
     case 'set': // after / waits / title / track / before (priority); an empty value clears a field
@@ -170,7 +177,12 @@ function apply(text, op, a) {
       for (const k of ['after', 'waits']) {
         if (a[k] === undefined) continue;
         const v = k === 'after' ? clean(a[k]).split(/[\s,]+/).filter(Boolean).join(',') : clean(a[k]);
-        if (k === 'after') v.split(',').filter(Boolean).forEach(checkSlug);
+        if (k === 'after') {
+          for (const s of v.split(',').filter(Boolean)) {
+            checkSlug(s);
+            if (!items.some((x) => x.slug === s) && !board.done.some((l) => (parseLine(l) || {}).slug === s)) fail(`after: ${s} is neither on the board nor done`);
+          }
+        }
         if (v) it.fields[k] = v;
         else delete it.fields[k];
       }
@@ -196,7 +208,7 @@ function apply(text, op, a) {
       break;
     case 'done': {
       const rest = items.filter((x) => x !== it);
-      const line = formatLine({ ...it, mark: MARK.done, fields: { pr: it.fields.pr, done: date } });
+      const line = formatLine({ ...it, mark: MARK.done, fields: { branch: it.fields.branch, pr: it.fields.pr, done: date } });
       return save(board, rest, [line, ...board.done]);
     }
     default:
@@ -245,4 +257,25 @@ function blocker(b, item) {
   return item.fields.waits ? `waits: ${item.fields.waits}` : '';
 }
 
-module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, blocker, slugify, today, now, TRACKS, MARK, SLUG };
+/** Open work in pre-4.2 sections: unchecked lines in other fences, Ready lines, unfinished Features rows. */
+function legacyOpen(text) {
+  const out = [];
+  const fence = /<!-- lifecycle:([a-z]+)-begin -->\r?\n([\s\S]*?)<!-- lifecycle:\1-end -->/g;
+  for (let m; (m = fence.exec(text || ''));) {
+    const [, name, body] = m;
+    if (name === 'board' || name === 'done') continue;
+    for (const l of body.split(/\r?\n/)) {
+      const t = l.trim();
+      const box = /^- \[ \] (.+)/.exec(t);
+      if (box) out.push(box[1]);
+      else if (name === 'ready' && /^- \S/.test(t)) out.push(t.slice(2));
+      else if (name === 'features' && t.startsWith('|')) {
+        const c = t.split('|').slice(1, -1).map((x) => x.trim());
+        if (c.length > 1 && /[a-z]/i.test(c[0]) && !/^-+$/.test(c[0]) && !/^feature$/i.test(c[0]) && !c.slice(1).every((x) => x === '✅')) out.push(`feature ${c[0]} (open in the old Features table)`);
+      }
+    }
+  }
+  return out.map((t) => t.replace(/\*\*/g, ''));
+}
+
+module.exports = { apply, prepend, append, dropLine, parseLine, formatLine, loadBoard, blocker, legacyOpen, slugify, stamp, today, now, TRACKS, MARK, SLUG };

@@ -59,7 +59,7 @@ Four ideas carry it:
 | `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new, or sizes a drop); opens `.worktrees/<slug>` from the fresh default branch, or keeps your current branch |
 | `ws.js add <slug> --track <t>` · `set <slug> --after a,b --waits "…" --before <slug>` · `drop <slug>` | new item or size a drop · blocked-by, waiting, priority ("" clears) · remove |
 | `ws.js next <slug> "…"` · `wait <slug> "…"` · `note <slug> "…"` | where to resume · question for you · longer detail in `.project-brain/items/<slug>.md` |
-| `ws.js pr`, `release`, `done`, `sync`, `migrate` | record PR · give back · finish · finish what merged · archive pre-4.2 sections (their backlog goes to the inbox) |
+| `ws.js pr`, `release`, `done`, `sync`, `migrate` | record PR · give back · finish · finish what merged · once per project: archive old sections (open lines to the inbox), add the launcher and the routine block |
 | `ws.js log` · `decide` · `lesson` · `drop-lesson` | history line · your standing decision · lesson inbox · remove a processed lesson |
 
 The same rule covers `.project-brain/memory/history.md`, `decisions.md`, `.project-brain/inbox/lessons.md` and `.project-brain/items/`.
@@ -68,7 +68,7 @@ The same rule covers `.project-brain/memory/history.md`, `decisions.md`, `.proje
 
 | Step | What makes it happen |
 |---|---|
-| Start from the board, never from memory | SessionStart prints it (on `/clear` too); cloud sessions and Duet threads run `node .ai-workspace/lc.js prime`, from the block setup puts in `CLAUDE.md`/`AGENTS.md` |
+| Start from the board, never from memory | SessionStart prints it (on `/clear` too); cloud sessions and Duet threads run `node .ai-workspace/lc.js prime`, from the block `ws.js migrate` puts in `CLAUDE.md`/`AGENTS.md` |
 | Claim, fresh worktree from the default branch | `ws.js take` / `start` |
 | Never commit or push on the default branch | `hooks/guard.js` (PreToolUse) denies it |
 | Bugs found mid-task go to the inbox, not into this task | rule, and `ws.js inbox` |
@@ -127,7 +127,7 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `scripts/test.js --scope affected\|full` | tests at the step's scope; one line on green, failing lines on red, full log under `.git/lifecycle/test-runs/` |
 | `scripts/ship.js [--scope affected]` | merge the default branch in, tests (full unless told), push, open or reuse the PR (`gh`), item waits on O |
 | `hooks/guard.js` | PreToolUse + Stop guard (above) |
-| `.ai-workspace/lc.js <ws\|prime\|route\|ship\|test\|review>` | project launcher setup installs: runs the installed plugin, else a cached clone (cloud) |
+| `.ai-workspace/lc.js <ws\|prime\|route\|ship\|test\|review>` | project launcher (`ws.js migrate` adds it): runs the installed plugin, else a cached clone (cloud) |
 | `scripts/flow.js` | redraw `docs/flow.html` from `tracks.json` |
 | `scripts/review.js [--lens …] [--print]` | the review on another agent CLI (`review.runner`); exit 3 → use the `reviewer` agent |
 | `scripts/export.js` | install skills, advisors and rules for Codex / Cursor |

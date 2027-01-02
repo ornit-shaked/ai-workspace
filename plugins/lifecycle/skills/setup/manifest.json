@@ -13,10 +13,6 @@
   ],
   "project_files": [
     {
-      "source": "templates/project/.ai-workspace/lc.js",
-      "target": ".ai-workspace/lc.js"
-    },
-    {
       "source": "templates/project/.ai-workspace/plugins/lifecycle.md.template",
       "target": ".ai-workspace/plugins/lifecycle.md"
     },

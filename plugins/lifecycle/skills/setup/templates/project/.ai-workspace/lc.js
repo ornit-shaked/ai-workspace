@@ -22,7 +22,10 @@ if (!root) {
   const git = (...a) => execFileSync('git', a, { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120000 });
   try {
     if (!fs.existsSync(cache)) git('clone', '-q', '--depth', '1', REPO, cache);
-    else if (Date.now() - fs.statSync(path.join(cache, '.git', 'FETCH_HEAD')).mtimeMs > 864e5) git('-C', cache, 'pull', '-q', '--ff-only');
+    else {
+      const stampFile = ['FETCH_HEAD', 'HEAD'].map((n) => path.join(cache, '.git', n)).find((f) => fs.existsSync(f)); // a fresh clone has no FETCH_HEAD
+      if (!stampFile || Date.now() - fs.statSync(stampFile).mtimeMs > 864e5) git('-C', cache, 'pull', '-q', '--ff-only');
+    }
   } catch (e) {
     if (!fs.existsSync(cache)) throw e;
   }

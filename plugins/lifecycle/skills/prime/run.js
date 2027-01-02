@@ -59,18 +59,6 @@ function lastHistoryLine(content) {
   return line ? (line.length > 180 ? line.slice(0, 177) + '...' : line.trim()) : '';
 }
 
-/** Rows of a pre-4.0 Features table, so older projects keep seeing their open features. */
-function legacyFeatures(ws) {
-  const m = ws.match(/<!-- lifecycle:features-begin -->\n([\s\S]*?)\n<!-- lifecycle:features-end -->/);
-  if (!m) return [];
-  const rows = m[1].split('\n').filter((l) => l.trim().startsWith('|')).slice(2);
-  return rows
-    .map((r) => r.split('|').slice(1, -1).map((s) => s.trim()))
-    .filter((c) => c.length > 1 && /\*\*|[a-z]/.test(c[0]) && !c.slice(1).every((x) => x === '✅'))
-    .map((c) => c[0].replace(/\*\*/g, '').split(' - ')[0].trim())
-    .filter((n) => n && !n.startsWith('('));
-}
-
 function digest(root) {
   const lines = [];
   let c = null;
@@ -87,8 +75,9 @@ function digest(root) {
     const v = require('../../lib/view').lines(c, cfg, b);
     lines.push(...v.lines);
     groups = v.groups;
-    const legacy = legacyFeatures(ws).filter((n) => !board.some((i) => i.slug === n));
-    if (legacy.length) lines.push(`Older features table (not on the board yet; \`ws.js migrate\` archives it): ${legacy.slice(0, 10).join(', ')}`);
+    const legacy = require('../../lib/board').legacyOpen(ws).length;
+    const launcher = readShared(c, require('../../lib/routine').LAUNCHER, { fetch: false });
+    if (legacy || !launcher) lines.push(`Not migrated to lifecycle 4.2${legacy ? ` (${legacy} open lines in old sections)` : ''}: run \`ws.js migrate\` once.`);
     const last = lastHistoryLine(readShared(c, cfg.files.history, { fetch: false }));
     if (last) lines.push(`Last session: ${last}`);
     if (c.branch && c.branch !== c.base && c.branch !== 'HEAD') {

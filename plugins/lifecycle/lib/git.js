@@ -6,6 +6,8 @@
  * from the new tip, so two agents can never overwrite each other's board change.
  * Nothing here checks out a branch or touches a working tree, except to fast-forward a
  * checkout of the default branch whose copy of the file is clean.
+ * An edit re-checks every condition it relies on from its own `before` text: anything decided
+ * before updateShared is stale on a retry.
  */
 const { execFileSync } = require('child_process');
 const fs = require('fs');
