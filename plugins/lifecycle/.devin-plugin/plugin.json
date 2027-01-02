@@ -1,6 +1,6 @@
 {
   "name": "lifecycle",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Right-sized lifecycle for any coding agent: size-based tracks, advisor agents instead of questions to you, and one shared board on the default branch",
   "author": {
     "name": "Ornit Shaked",

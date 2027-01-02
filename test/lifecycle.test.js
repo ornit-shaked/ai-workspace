@@ -6,6 +6,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
+process.env.TZ = 'Asia/Jerusalem'; // board stamps are UTC; a non-UTC zone catches local-time parsing (children inherit it)
+
 const L = path.join(__dirname, '..', 'plugins', 'lifecycle');
 const board = require(path.join(L, 'lib', 'board.js'));
 
@@ -37,11 +39,11 @@ test('board: add, start, next, wait, pr, done round-trip and keeps CRLF', () => 
   t = board.apply(t, 'start', { slug: 'x', branch: 'x', by: 'claude', date: '2026-12-29' });
   t = board.apply(t, 'next', { slug: 'x', text: 'tests' });
   t = board.apply(t, 'wait', { slug: 'x', text: 'which?' });
-  assert.match(t, /\[\?\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| by: claude \| since: 2026-12-29 \| next: O: which\?/);
+  assert.match(t, /\[\?\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| by: claude \| since: 2026-12-29 \| seen: [\d:TZ-]+ \| next: O: which\?/);
   t = board.apply(t, 'pr', { slug: 'x', text: '#3' });
   t = board.apply(t, 'done', { slug: 'x', date: '2026-12-30' });
   assert.ok(!/\r?\n- \[\?\]/.test(t));
-  assert.match(t, /<!-- lifecycle:done-begin -->\r\n- \[x\] \*\*x\*\* \(task\) — Do \/ x \| pr: #3 \| done: 2026-12-30\r\n/);
+  assert.match(t, /<!-- lifecycle:done-begin -->\r\n- \[x\] \*\*x\*\* \(task\) — Do \/ x \| branch: x \| pr: #3 \| done: 2026-12-30\r\n/);
   assert.ok(!/[^\r]\n/.test(t), 'only CRLF line endings');
 });
 
@@ -226,33 +228,31 @@ test('test.js: maps changed files to tests, skips docs-only, reports one line', 
   assert.ok(red.stdout.split('\n').length <= 32);
 });
 
-test('prime: silent on resume and for workers; prints board and rules otherwise', () => {
+test('prime: silent on resume and for workers; otherwise who you are, your next task, the goal path and the routine', () => {
   const { a } = setup();
   ws(a, 'add', 'p1', '--track', 'task', '--title', 'P1');
   const hook = (input, extra = {}) => spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: a, env: { ...env, ...extra }, input, encoding: 'utf-8' });
   assert.strictEqual(hook('{"source":"resume"}').stdout, '');
   assert.strictEqual(hook('{"source":"startup"}', { LIFECYCLE_ROLE: 'worker' }).stdout, '');
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-plain-'));
+  assert.strictEqual(spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: plain, env, input: '{}', encoding: 'utf-8' }).stdout, '', 'silent outside lifecycle projects');
   const out = JSON.parse(hook('{"source":"startup"}').stdout);
-  assert.match(out.systemMessage, /0 in progress, 0 waiting on you, 1 ready/);
-  assert.match(out.hookSpecificOutput.additionalContext, /Ready:\n {2}p1 \(task\)/);
-  assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
-  assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 5120, 'digest stays small');
-  assert.match(out.hookSpecificOutput.additionalContext, /Goal not filled/);
+  assert.match(out.systemMessage, /0 in progress, 0 waiting on O, 1 can start, 0 blocked, 0 in the inbox/);
+  const ctxt = out.hookSpecificOutput.additionalContext;
+  assert.match(ctxt, /You are test\. Board on master/);
+  assert.match(ctxt, /Next for you: p1 \(task\) — P1\. `ws\.js take` claims it\./);
+  assert.match(ctxt, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
+  assert.match(ctxt, /Goal: \.project-brain\/goal\.md; read it before a trade-off or ADR\. Not filled/);
+  assert.match(ctxt, /Owner decides: money or paid services/, 'default owner list without a goal file');
+  assert.ok(!/Last session/.test(ctxt), 'no history');
+  assert.ok(Buffer.byteLength(ctxt) < 3500, `digest ${Buffer.byteLength(ctxt)} bytes`);
   fs.mkdirSync(path.join(a, '.project-brain'), { recursive: true });
-  fs.copyFileSync(path.join(L, 'skills/setup/templates/project/.project-brain/goal.md'), path.join(a, '.project-brain/goal.md'));
-  const empty = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  assert.match(empty, /Owner decides: money or paid services/, 'default owner list even when empty');
-  assert.match(empty, /Goal not filled .* Never hold the user's request for it/);
-  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), '# Goal\r\n\r\n- **Purpose:** a shop\r\n  for kids\r\nLifetime: years\r\nRuns on: web\r\nPriorities: p95 < 200ms\r\nConstraints: <budget>\r\nOwner decides: money\r\n');
-  const ctxt = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  assert.match(ctxt, /Goal \(\.project-brain\/goal\.md\):\nPurpose: a shop for kids\nLifetime: years\nRuns on: web\nPriorities: p95 < 200ms\nOwner decides: money\n/);
-  assert.ok(!/Goal not filled|Constraints/.test(ctxt));
-  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), `Purpose: ${'מטרה ארוכה '.repeat(400)}\nLifetime: years\nRuns on: web\n`);
-  const big = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  const goalPart = big.slice(big.indexOf('Goal ('), big.indexOf('\n\n', big.indexOf('Goal (')));
-  assert.ok(Buffer.byteLength(goalPart) < 1700, `goal capped in bytes (${Buffer.byteLength(goalPart)})`);
-  assert.match(goalPart, /\nOwner decides: money or paid services/, 'owner list survives the cap');
-  assert.ok(Buffer.byteLength(big) < 5120, `digest ${Buffer.byteLength(big)} bytes`);
+  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), 'Purpose: a shop\nLifetime: years\nRuns on: web\nOwner decides: money\n');
+  const filled = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
+  assert.match(filled, /Goal: \.project-brain\/goal\.md; read it before a trade-off or ADR\.\nOwner decides: money\n/);
+  git(a, 'checkout', '-q', '-b', 'p1');
+  ws(a, 'start', 'p1');
+  assert.match(JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext, /You hold p1 \(task\) on p1: P1\. O's notes: `ws\.js notes p1`/);
 });
 
 test('setup installs the goal file, and the ADR format the adr skill points to exists', () => {
@@ -377,4 +377,260 @@ test('export: leaves agent files it did not write', () => {
 test('prime: hook input that arrives late is still read (resume stays silent)', () => {
   const r = spawnSync('sh', ['-c', `(sleep 0.3; echo '{"source":"resume"}') | "${process.execPath}" "${path.join(L, 'skills/prime/run.js')}"`], { encoding: 'utf-8' });
   assert.strictEqual(r.stdout, '');
+});
+
+test('board 4.2: inbox drops, sizing, after/waits/before, drop; seen only on held items', () => {
+  let t = board.apply('', 'inbox', { text: 'לבדוק ניקוד' });
+  t = board.apply(t, 'inbox', { text: 'Fix: login fails on Safari!' });
+  const drops = board.loadBoard(t).items.filter(Boolean);
+  assert.match(drops[0].slug, /^drop-\d{10}$/);
+  assert.strictEqual(drops[1].slug, 'fix-login-fails-on-safari');
+  assert.strictEqual(board.blocker(board.loadBoard(t), drops[0]), 'inbox');
+  assert.throws(() => board.apply(t, 'start', { slug: drops[1].slug, branch: 'b', by: 'x' }), /inbox drop/);
+  t = board.apply(t, 'add', { slug: 'fix-login-fails-on-safari', track: 'patch' });
+  t = board.apply(t, 'add', { slug: 'later', track: 'task', title: 'Later' });
+  t = board.apply(t, 'set', { slug: 'later', after: 'fix-login-fails-on-safari', waits: 'credit, resets 2027-01-31' });
+  assert.ok(!/seen:/.test(t), 'no seen stamp on a ready item');
+  let b = board.loadBoard(t);
+  assert.strictEqual(board.blocker(b, b.items.find((i) => i && i.slug === 'later')), 'after fix-login-fails-on-safari');
+  t = board.apply(t, 'set', { slug: 'later', after: '' });
+  b = board.loadBoard(t);
+  assert.strictEqual(board.blocker(b, b.items.find((i) => i && i.slug === 'later')), 'waits: credit, resets 2027-01-31');
+  t = board.apply(t, 'set', { slug: 'later', waits: '', before: drops[0].slug });
+  assert.deepStrictEqual(board.loadBoard(t).items.filter(Boolean).map((i) => i.slug), ['later', drops[0].slug, 'fix-login-fails-on-safari']);
+  t = board.apply(t, 'drop', { slug: drops[0].slug });
+  t = board.apply(t, 'start', { slug: 'later', branch: 'later', by: 'a' });
+  assert.match(t, /\*\*later\*\* \(task\) — Later \| branch: later \| by: a \| since: [\d:TZ-]+ \| seen: [\d:TZ-]+/);
+  assert.throws(() => board.apply(t, 'drop', { slug: 'later' }), /held/);
+});
+
+test('ws take: first item that can start, blocked items skipped, exit 3 with the reason; silent claims are taken over', () => {
+  const { a, b } = setup();
+  ws(a, 'add', 'one', '--track', 'patch', '--title', 'One');
+  ws(a, 'add', 'two', '--track', 'patch', '--title', 'Two');
+  ws(a, 'set', 'two', '--after', 'one');
+  ws(a, 'add', 'three', '--track', 'patch', '--title', 'Three');
+  ws(a, 'set', 'three', '--waits', 'credit');
+  let r = ws(a, 'take');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /claimed one/);
+  r = ws(b, 'take');
+  assert.strictEqual(r.status, 3);
+  assert.match(r.stdout, /nothing to start \(two: after one; three: waits: credit\)/);
+  fs.mkdirSync(path.join(b, '.ai-workspace'));
+  fs.writeFileSync(path.join(b, '.ai-workspace', 'lifecycle.json'), '{"leaseHours": -1}');
+  r = ws(b, 'take');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /taking over one/);
+  assert.match(remoteFile(a, 'work-state.md'), /\*\*one\*\* \(patch\) — One \| branch: one \| by: test/);
+});
+
+test('ws inbox, note and migrate write the default branch only', () => {
+  const { a } = setup();
+  fs.writeFileSync(path.join(a, 'work-state.md'), '# Work State — kv\n\n## Current Focus\nold prose\n\n## Backlog\n<!-- lifecycle:backlog-begin -->\n- [ ] **idea** Shared phrase library\n<!-- lifecycle:backlog-end -->\n\n## Board\n\n<!-- lifecycle:board-begin -->\n- [ ] **x** (task) — X\n<!-- lifecycle:board-end -->\n');
+  git(a, 'commit', '-qam', 'legacy');
+  git(a, 'push', '-q', 'origin', 'master');
+  assert.strictEqual(ws(a, 'migrate').status, 0);
+  const wsText = remoteFile(a, 'work-state.md');
+  assert.ok(!/old prose/.test(wsText));
+  assert.match(wsText, /^# Work State — kv\n/);
+  assert.match(wsText, /- \[ \] \*\*x\*\* \(task\) — X\n- \[\.\] \*\*idea-shared-phrase-library\*\* — idea Shared phrase library\n/);
+  assert.match(remoteFile(a, '.project-brain/archive/work-state-legacy.md'), /old prose/);
+  assert.match(remoteFile(a, 'CLAUDE.md'), /lifecycle:routine-begin[\s\S]*lc\.js prime/);
+  assert.match(remoteFile(a, '.ai-workspace/lc.js'), /lifecycle launcher/);
+  assert.match(ws(a, 'migrate').stdout, /nothing to change/);
+  ws(a, 'inbox', 'C03: the door peeks');
+  assert.strictEqual(ws(a, 'note', 'x', 'feedback: too fast').status, 0);
+  assert.match(remoteFile(a, '.project-brain/items/x.md'), /^# x\n\nO's feedback[^\n]*\n\n---\n\d{4}-\d\d-\d\d \| feedback: too fast$/);
+  assert.match(ws(a, 'notes', 'x').stdout, /Notes for x[\s\S]*feedback: too fast/);
+  assert.notStrictEqual(ws(a, 'note', 'nope', 'z').status, 0);
+  assert.strictEqual(git(a, 'status', '--porcelain'), '');
+});
+
+test('guard: no commits on the default branch; Stop holds once for unclaimed or stale branches', () => {
+  const { a } = setup();
+  const guard = (ev) => spawnSync(process.execPath, [path.join(L, 'hooks/guard.js')], { cwd: a, env, input: JSON.stringify({ cwd: a, ...ev }), encoding: 'utf-8' });
+  const pre = (command) => guard({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }).stdout;
+  assert.strictEqual(pre('git commit -m x'), '', 'no board yet: silent');
+  ws(a, 'add', 'k', '--track', 'patch', '--title', 'K');
+  git(a, 'pull', '-q', '--ff-only');
+  assert.match(pre('git commit -qm x'), /"permissionDecision":"deny"/);
+  assert.match(pre('git push'), /deny/);
+  assert.strictEqual(pre('git status'), '');
+  assert.strictEqual(pre('grep -n "git push origin master" README.md'), '', 'text in another command');
+  assert.match(pre('git push origin HEAD'), /deny/);
+  git(a, 'worktree', 'add', '-q', '-b', 'wtb', path.join(a, '..', 'wt'));
+  assert.strictEqual(pre('cd ../wt && git commit -qm x'), '', 'commit in a worktree from a master cwd');
+  assert.strictEqual(pre('git -C ../wt commit -qm x'), '');
+  assert.strictEqual(pre('git push -u origin master-fix'), '');
+  for (const cmd of ['git -c user.name=x commit -m y', 'git --no-pager commit -m y', 'GIT_AUTHOR_NAME=x git commit -m y', 'command git commit -m y']) assert.match(pre(cmd), /deny/, cmd);
+  assert.strictEqual(pre('(cd ../wt && git commit -m y)'), '', 'subshell into a worktree');
+  const stop = (extra = {}) => guard({ hook_event_name: 'Stop', ...extra }).stdout;
+  fs.appendFileSync(path.join(a, 'work-state.md'), 'x\n');
+  assert.match(stop(), /"decision":"block".*changed on master/);
+  assert.strictEqual(stop({ stop_hook_active: true }), '');
+  fs.mkdirSync(path.join(a, '.ai-workspace', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(a, '.ai-workspace', 'plugins', 'lifecycle.md'), 'v');
+  git(a, 'add', '.ai-workspace');
+  git(a, 'checkout', '-q', 'work-state.md');
+  assert.strictEqual(stop(), '', 'install bookkeeping is not work');
+  git(a, 'reset', '-q');
+  fs.rmSync(path.join(a, '.ai-workspace'), { recursive: true });
+  git(a, 'checkout', '-q', 'work-state.md');
+  git(a, 'checkout', '-q', '-b', 'k');
+  assert.strictEqual(pre('git commit -qm x'), '');
+  assert.match(pre('git push origin master'), /deny/);
+  fs.writeFileSync(path.join(a, 'k.txt'), 'k');
+  git(a, 'add', 'k.txt');
+  git(a, 'commit', '-qm', 'k');
+  assert.match(stop(), /no board item/);
+  ws(a, 'start', 'k');
+  assert.strictEqual(stop(), '', 'fresh seen: quiet');
+  fs.mkdirSync(path.join(a, '.ai-workspace'));
+  fs.writeFileSync(path.join(a, '.ai-workspace', 'lifecycle.json'), '{"nudgeMinutes": -100000}');
+  assert.match(stop(), /older than your last commit.*ws\.js\\" next k/);
+  ws(a, 'done', 'k');
+  assert.strictEqual(stop(), '', 'finished branch: quiet');
+  fs.writeFileSync(path.join(a, 'k2.txt'), 'k');
+  git(a, 'add', 'k2.txt');
+  execFileSync('git', ['commit', '-qm', 'later'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: '2030-01-01T00:00:00Z' } });
+  assert.match(stop(), /no board item/, 'new work on a finished branch is visible again');
+});
+
+test('ship: merges the default branch in and runs tests before pushing; a conflict stops it', () => {
+  const { a, b } = setup();
+  fs.mkdirSync(path.join(a, '.ai-workspace'));
+  fs.writeFileSync(path.join(a, '.ai-workspace', 'lifecycle.json'), `{"tests": {"full": "node -e \\"process.exit(require('fs').existsSync('red') ? 1 : 0)\\""}}`);
+  fs.writeFileSync(path.join(a, 'f.txt'), 'base\n');
+  git(a, 'add', '.');
+  git(a, 'commit', '-qm', 'cfg');
+  git(a, 'push', '-q', 'origin', 'master');
+  git(a, 'checkout', '-q', '-b', 's');
+  fs.writeFileSync(path.join(a, 'g.js'), 'g\n');
+  git(a, 'add', '.');
+  git(a, 'commit', '-qm', 'g');
+  git(b, 'pull', '-q');
+  fs.writeFileSync(path.join(b, 'h.js'), 'h\n');
+  git(b, 'add', '.');
+  git(b, 'commit', '-qm', 'h');
+  git(b, 'push', '-q', 'origin', 'master');
+  let r = run(a, 'scripts/ship.js', '--slug', 's', '--title', 'S');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /merged master into s[\s\S]*PASS full[\s\S]*open the PR yourself/);
+  assert.ok(fs.existsSync(path.join(a, 'h.js')), 'master came in');
+  fs.writeFileSync(path.join(b, 'g.js'), 'other\n');
+  git(b, 'add', '.');
+  git(b, 'commit', '-qm', 'conflict');
+  git(b, 'push', '-q', 'origin', 'master');
+  r = run(a, 'scripts/ship.js', '--slug', 's', '--title', 'S');
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /conflicts with master in: g\.js/);
+  assert.strictEqual(git(a, 'status', '--porcelain'), '', 'merge aborted');
+  git(a, 'merge', '-q', '-X', 'ours', '--no-edit', 'origin/master');
+  fs.writeFileSync(path.join(a, 'red'), '');
+  git(a, 'add', 'red');
+  git(a, 'commit', '-qm', 'red');
+  r = run(a, 'scripts/ship.js', '--slug', 's', '--title', 'S');
+  assert.match(r.stderr, /tests red on s/);
+});
+
+test('routine: block in CLAUDE.md or AGENTS.md, once; launcher runs the plugin scripts', () => {
+  const routine = require(path.join(L, 'lib', 'routine.js'));
+  assert.strictEqual(routine.target((f) => f === 'AGENTS.md'), 'AGENTS.md');
+  assert.strictEqual(routine.target(() => false), 'CLAUDE.md');
+  const once = routine.withBlock('# Agents\r\n');
+  assert.strictEqual(routine.withBlock(once), once);
+  assert.match(once, /^# Agents\r\n\r\n<!-- lifecycle:routine-begin -->\r\n/);
+  const { a } = setup();
+  const lc = spawnSync(process.execPath, [path.join(L, 'skills/setup/templates/project/.ai-workspace/lc.js'), 'ws', 'add', 'q', '--track', 'spike', '--title', 'Q'], { cwd: a, env: { ...env, LIFECYCLE_HOME: L }, encoding: 'utf-8' });
+  assert.strictEqual(lc.status, 0, lc.stderr);
+  assert.match(remoteFile(a, 'work-state.md'), /\*\*q\*\* \(spike\)/);
+});
+
+test('github: prForBranch reads the newest PR for a branch through gh', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-gh-'));
+  fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/args"\necho \'[{"number":66,"html_url":"https://github.com/o/r/pull/66","merged_at":"2027-01-01T20:05:49Z","created_at":"2027-01-01T16:01:00Z","state":"closed"}]\'\n', { mode: 0o755 });
+  const gh = require(path.join(L, 'lib', 'github.js'));
+  const repo = path.join(dir, 'repo');
+  git(dir, 'init', '-q', 'repo');
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
+  const old = process.env.PATH;
+  process.env.PATH = `${dir}:${old}`;
+  try {
+    assert.deepStrictEqual(gh.prForBranch({ cwd: repo, remote: 'origin' }, 'fix/tap'), { number: 66, url: 'https://github.com/o/r/pull/66', merged: true, open: false, created: '2027-01-01T16:01:00Z' });
+    assert.match(fs.readFileSync(path.join(dir, 'args'), 'utf-8'), /head=o:fix%2Ftap/);
+  } finally {
+    process.env.PATH = old;
+  }
+});
+
+test('board 4.2: stamps are UTC; a takeover fails when the claim moved; unknown after fails; Done keeps the branch', () => {
+  assert.strictEqual(board.stamp('2027-01-02T10:00'), Date.UTC(2027, 0, 2, 10), 'pre-Z stamp read as UTC');
+  assert.strictEqual(board.stamp('2027-01-02T10:00Z'), Date.UTC(2027, 0, 2, 10));
+  assert.strictEqual(board.stamp(''), 0);
+  assert.match(board.now(), /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/);
+  let t = board.apply('', 'start', { slug: 's', track: 'task', title: 'S', branch: 's', by: 'a', seen: 'T1' });
+  assert.throws(() => board.apply(t, 'start', { slug: 's', branch: 's', by: 'b', takeover: true, expect: 'T0' }), /became active/);
+  assert.doesNotThrow(() => board.apply(t, 'start', { slug: 's', branch: 's', by: 'b', takeover: true, expect: 'T1' }));
+  assert.throws(() => board.apply(t, 'set', { slug: 's', after: 'typo' }), /neither on the board nor done/);
+  t = board.apply(t, 'done', { slug: 's', date: '2027-01-02' });
+  assert.match(t, /- \[x\] \*\*s\*\* \(task\) — S \| branch: s \| done: 2027-01-02/);
+  assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n(no tasks yet)\n- (none)\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| (no features yet) | ⬜ |\n<!-- lifecycle:features-end -->\n'), []);
+  assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n- firebase: later\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| Feature | a |\n|---|---|\n| **auth** - Auth | ✅ |\n| **pay** - Pay | ⬜ |\n<!-- lifecycle:features-end -->\n'), ['firebase: later', 'feature pay - Pay (open in the old Features table)']);
+});
+
+test('checkpoint: pushes the branch, refreshes a stale note of an active item, never changes marks or adds items; recent skips board commits', () => {
+  const { a } = setup();
+  ws(a, 'add', 'tap', '--track', 'task', '--title', 'Tap');
+  git(a, 'pull', '-q', '--ff-only');
+  git(a, 'checkout', '-q', '-b', 'feat/tap');
+  fs.writeFileSync(path.join(a, 't.js'), 't');
+  git(a, 'add', 't.js');
+  git(a, 'commit', '-qm', 'tap fix half done');
+  let r = ws(a, 'checkpoint');
+  assert.match(r.stdout, /feat\/tap pushed; no board item/);
+  assert.strictEqual(git(a, 'rev-parse', 'HEAD'), git(a, 'rev-parse', 'origin/feat/tap'));
+  assert.ok(!/feat\/tap/.test(remoteFile(a, 'work-state.md')), 'no item created');
+  ws(a, 'start', 'tap');
+  ws(a, 'next', 'tap', 'write the test');
+  fs.writeFileSync(path.join(a, 'u.js'), 'u');
+  ws(a, 'checkpoint');
+  assert.match(remoteFile(a, 'work-state.md'), new RegExp(`next: write the test; 1 uncommitted file\\(s\\) on ${os.hostname()} \\[auto\\]`));
+  fs.rmSync(path.join(a, 'u.js'));
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'second step'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 36e5).toISOString() } });
+  r = ws(a, 'checkpoint');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(remoteFile(a, 'work-state.md'), /next: resume from "second step" \(pushed\) \[auto\]/);
+  ws(a, 'wait', 'tap', 'which colour?');
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'wip'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 72e5).toISOString() } });
+  assert.match(ws(a, 'checkpoint').stdout, /waiting on O, board left as is/);
+  assert.match(remoteFile(a, 'work-state.md'), /\[\?\] \*\*tap\*\* .*next: O: which colour\?/);
+  git(a, 'checkout', '-q', 'master');
+  assert.match(ws(a, 'checkpoint').stdout, /not on a work branch/);
+  const rec = ws(a, 'recent', '3').stdout;
+  assert.match(rec, /init/);
+  assert.ok(!/board: /.test(rec), 'board bookkeeping is not history');
+  const gh = require(path.join(L, 'lib', 'github.js'));
+  assert.strictEqual(gh.verdict([]), 'none');
+  assert.strictEqual(gh.verdict([{ status: 'in_progress' }, { status: 'completed', conclusion: 'success' }]), 'pending');
+  assert.strictEqual(gh.verdict([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }]), 'green');
+  assert.strictEqual(gh.verdict([{ status: 'completed', conclusion: 'failure' }]), 'red');
+});
+
+test('guard: SessionEnd starts a checkpoint in the background; PreCompact keeps the item in the summary', () => {
+  const { a } = setup();
+  ws(a, 'add', 'w', '--track', 'task', '--title', 'W');
+  git(a, 'pull', '-q', '--ff-only');
+  git(a, 'checkout', '-q', '-b', 'w');
+  ws(a, 'start', 'w');
+  fs.writeFileSync(path.join(a, 'w.js'), 'w');
+  git(a, 'add', 'w.js');
+  execFileSync('git', ['commit', '-qm', 'w work'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 36e5).toISOString() } }); // an hour after the claim
+  const guard = (ev) => spawnSync(process.execPath, [path.join(L, 'hooks/guard.js')], { cwd: a, env, input: JSON.stringify({ cwd: a, ...ev }), encoding: 'utf-8' });
+  assert.match(guard({ hook_event_name: 'PreCompact' }).stdout, /board item w .*ws\.js" notes w/);
+  const t0 = Date.now();
+  assert.strictEqual(guard({ hook_event_name: 'SessionEnd', reason: 'clear' }).status, 0);
+  assert.ok(Date.now() - t0 < 1500, 'returns within the SessionEnd budget');
+  for (let i = 0; i < 50 && !/resume from "w work"/.test(remoteFile(a, 'work-state.md')); i++) spawnSync('sleep', ['0.2']);
+  assert.match(remoteFile(a, 'work-state.md'), /next: resume from "w work" \(pushed\) \[auto\]/);
 });

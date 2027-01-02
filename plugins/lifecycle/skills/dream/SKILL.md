@@ -1,6 +1,6 @@
 ---
 name: dream
-description: Use when the lessons inbox has entries (wrap says when) — turn them into rule, skill, runbook or ADR changes as one PR, so the next agent doesn't repeat the mistake. Agent-run; the owner reviews the PR.
+description: Use when O asks, or the lessons inbox has review SYSTEM lines — turn them into rule, skill, runbook or ADR changes as one PR, so the next agent doesn't repeat the mistake. Agent-run; the owner reviews the PR.
 ---
 
 # Dream — turn lessons into better agents

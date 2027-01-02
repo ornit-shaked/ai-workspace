@@ -4,15 +4,23 @@
  * ws — the shared board and memory, kept on the default branch for every agent and worktree.
  *
  *   ws.js [list]                                   board as the default branch has it now
- *   ws.js add   <slug> --track <t> --title "<t>"   new ready item
+ *   ws.js take  [--track <t>]                      claim the first item that can start (or a silent claim); exit 3 when none
+ *   ws.js inbox "<text>"                           drop anything in; triage sizes or routes it later
+ *   ws.js add   <slug> --track <t> --title "<t>"   new ready item, or size an inbox drop
+ *   ws.js set   <slug> [--after a,b] [--waits "<why>"] [--before <slug>] [--title "<t>"] [--track <t>]   "" clears
+ *   ws.js drop  <slug>                             remove an item (a routed or duplicate drop)
+ *   ws.js note  <slug> "<text>" | notes <slug>     add a line to / print the item's notes file (O's feedback, where to resume)
+ *   ws.js checkpoint                               record this branch's state without an LLM: push it, refresh a stale note (SessionEnd runs it)
+ *   ws.js recent [n]                               the last n PRs merged into the default branch (what happened lately)
+ *   ws.js migrate                                  once: old sections archived, their open work to the inbox; launcher + routine block
  *   ws.js start <slug> [--track <t> --title "<t>"] [--branch <b>] [--no-worktree]
  *                                                  claim it; open a worktree unless already on a branch
  *   ws.js next  <slug> "<next step>"               progress note other agents (and you) see
  *   ws.js wait  <slug> "<question for the owner>"  mark it waiting on the owner
  *   ws.js pr    <slug> <#n|url>                    record the PR
  *   ws.js release <slug> | done <slug>             give it back | finish it
- *   ws.js sync                                     finish items whose PR merged
- *   ws.js log "<topic> | <outcome>"                history line
+ *   ws.js sync                                     record PRs and finish merged items, found by branch
+ *   ws.js log "<topic> | <outcome>"                history line (kept for old projects; merged PRs are the history now)
  *   ws.js decide "<area> | <decision>"             owner decision (only what the owner said)
  *   ws.js lesson "<tag> | <lesson>"                lesson inbox line
  *   ws.js drop-lesson "<exact line>"               remove a processed lesson (dream)
@@ -22,6 +30,8 @@
 const fs = require('fs');
 const path = require('path');
 const board = require('../lib/board');
+const view = require('../lib/view');
+const routine = require('../lib/routine');
 const { agentName } = require('../lib/agent');
 const { ctx, tryGit, git, fetchBase, baseRef, readShared, updateShared, isAncestor } = require('../lib/git');
 const config = require('../lib/config');
@@ -59,45 +69,38 @@ function where(c, r) {
 function list(c, cfg) {
   sync(c, cfg, { quiet: true });
   const b = board.loadBoard(readShared(c, cfg.files.board, { fetch: false }));
-  const items = b.items.filter(Boolean);
-  if (!items.length) return console.log('board: empty');
-  const stale = Date.now() - cfg.staleDays * 864e5;
-  const groups = [['~', 'in progress'], ['?', 'waiting on owner'], [' ', 'ready']];
-  for (const [mark, label] of groups) {
-    const g = items.filter((i) => i.mark === mark);
-    if (!g.length) continue;
-    console.log(`${label}:`);
-    for (const i of g) {
-      const f = i.fields;
-      const old = f.since && Date.parse(f.since) < stale ? ' (stale)' : '';
-      const who = f.branch ? ` [${f.branch}${f.by ? ', ' + f.by : ''}${old}]` : '';
-      console.log(`  ${i.slug} (${i.track}) ${i.title}${who}${f.next ? ' — ' + f.next : ''}${f.pr ? ' ' + f.pr : ''}`);
-    }
-  }
+  const { lines } = view.lines(c, cfg, b, { max: 50 });
+  console.log(lines.length ? lines.join('\n') : 'board: empty');
 }
 
-/** Finish in-progress items whose PR merged (GitHub) or whose branch is inside the default branch. */
+/** Record PRs and finish merged items: by the branch's PR on GitHub, else (recorded PR only) by git ancestry. */
 function sync(c, cfg, { quiet } = {}) {
   fetchBase(c);
   const items = board.loadBoard(readShared(c, cfg.files.board, { fetch: false })).items.filter(Boolean);
   const base = baseRef(c);
-  const merged = items.filter((i) => {
-    if (!i.fields.pr) return false;
-    const viaGh = github.prMerged(c, i.fields.pr);
-    if (viaGh !== null) return viaGh;
-    const br = i.fields.branch;
-    const ref = br && (tryGit(['rev-parse', '--verify', '-q', `refs/remotes/${c.remote}/${br}`], { cwd: c.cwd }) || tryGit(['rev-parse', '--verify', '-q', `refs/heads/${br}`], { cwd: c.cwd }));
-    return Boolean(ref) && isAncestor(c, ref, base);
-  });
-  for (const i of merged) {
+  let n = 0;
+  for (const i of items.filter((x) => x.fields.branch || x.fields.pr)) {
+    const found = github.prForBranch(c, i.fields.branch);
+    // a branch reused for a new item must not inherit the last item's PR
+    const pr = found && (`#${found.number}` === i.fields.pr || board.stamp(found.created) >= board.stamp(i.fields.since)) ? found : null;
+    let merged = pr ? pr.merged : i.fields.pr ? github.prMerged(c, i.fields.pr) : null;
+    if (merged === null && i.fields.pr) { // no GitHub: a recorded PR's branch inside the default branch
+      const br = i.fields.branch;
+      const ref = br && (tryGit(['rev-parse', '--verify', '-q', `refs/remotes/${c.remote}/${br}`], { cwd: c.cwd }) || tryGit(['rev-parse', '--verify', '-q', `refs/heads/${br}`], { cwd: c.cwd }));
+      merged = Boolean(ref) && isAncestor(c, ref, base);
+    }
     try {
-      boardEdit(c, cfg, 'done', { slug: i.slug }, `board: done ${i.slug} (merged)`);
-      if (!quiet) console.log(`done ${i.slug} (merged)`);
+      if (pr && !i.fields.pr) boardEdit(c, cfg, 'pr', { slug: i.slug, text: `#${pr.number}`, seen: i.fields.seen }, `board: pr ${i.slug}`);
+      if (merged) {
+        boardEdit(c, cfg, 'done', { slug: i.slug }, `board: done ${i.slug} (merged)`);
+        n++;
+        if (!quiet) console.log(`done ${i.slug} (merged)`);
+      }
     } catch (e) {
       process.stderr.write(`note: ${i.slug}: ${e.message}\n`);
     }
   }
-  if (!quiet && !merged.length) console.log('sync: nothing merged');
+  if (!quiet && !n) console.log('sync: nothing merged');
 }
 
 function excludeWorktrees(c) {
@@ -119,10 +122,11 @@ function start(c, cfg, slug, opt) {
   const onBranch = c.branch && c.branch !== 'HEAD' && c.branch !== c.base;
   if (!onBranch && opt.worktree === false) die(`you are on ${c.branch}; --no-worktree needs a mission branch checked out`);
   const branch = opt.branch || (onBranch ? c.branch : slug);
-  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch };
+  const a = { slug, track: opt.track, title: opt.title, branch, by: agentName(opt.by), here: onBranch && branch === c.branch, takeover: opt.takeover, expect: opt.expect };
   const r = boardEdit(c, cfg, 'start', a, `board: start ${slug}`);
   if (onBranch || opt.worktree === false) {
-    return console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);
+    console.log(`claimed ${slug} on ${where(c, r)}; work on branch ${branch} here`);
+    return printNotes(c, cfg, slug);
   }
   const dir = path.join(mainRoot(c), '.worktrees', slug);
   try {
@@ -135,6 +139,100 @@ function start(c, cfg, slug, opt) {
     die(`claim released, worktree failed: ${String(e.stderr || e.message).trim()}`);
   }
   console.log(`claimed ${slug} on ${where(c, r)}; worktree ${dir} (branch ${branch}). Work there: cd "${dir}"`);
+  printNotes(c, cfg, slug);
+}
+
+function notesFile(cfg, slug) {
+  return `${cfg.files.notes}/${slug}.md`;
+}
+
+/** The item's notes as the default branch has them (O may edit them there directly). */
+function printNotes(c, cfg, slug, { always } = {}) {
+  const t = readShared(c, notesFile(cfg, slug), { fetch: false }).trim();
+  if (t) console.log(`\nNotes for ${slug} (${notesFile(cfg, slug)}; read them again after a compact):\n${t}`);
+  else if (always) console.log(`no notes for ${slug} (${notesFile(cfg, slug)})`);
+}
+
+/** What happened lately: merged PRs from GitHub, else first-parent commits on the default branch. */
+function recent(c, n) {
+  fetchBase(c);
+  const prs = github.recentMerged(c, c.base, n);
+  if (prs) return console.log(prs.length ? prs.map((p) => `${p.merged} #${p.number} ${p.title}${p.branch ? ` (${p.branch})` : ''}`).join('\n') : 'no merged PRs yet');
+  console.log(tryGit(['log', '--first-parent', `-${n}`, '-E', '--invert-grep', '--grep=^(board|memory): ', '--format=%cs %s', baseRef(c)], { cwd: c.cwd }) || 'no history');
+}
+
+/**
+ * The branch's state, recorded without an LLM (SessionEnd hook, wrap, or by hand). A script-only writer:
+ * it pushes committed work and refreshes the note of an active item, never creates items or changes a mark.
+ */
+function checkpoint(c, cfg) {
+  if (!c.branch || c.branch === 'HEAD' || c.branch === c.base) return console.log('checkpoint: not on a work branch');
+  const b = board.loadBoard(readShared(c, cfg.files.board));
+  const item = b.items.find((i) => i && i.fields.branch === c.branch);
+  const ahead = Number(tryGit(['rev-list', '--count', `${baseRef(c)}..HEAD`], { cwd: c.cwd }) || 0);
+  if (!ahead) return console.log('checkpoint: nothing to record');
+  const pushed = Boolean(c.remote) && tryGit(['push', '-q', '-u', c.remote, `HEAD:refs/heads/${c.branch}`], { cwd: c.cwd, timeout: 60000 }) !== null;
+  if (!item || item.mark !== board.MARK.active) return console.log(`checkpoint: ${c.branch} ${pushed ? 'pushed' : 'not pushed'}${item ? `; ${item.slug} is ${item.mark === board.MARK.waiting ? 'waiting on O' : 'not in progress'}, board left as is` : '; no board item (ws.js start claims it)'}`);
+  const dirty = (tryGit(['status', '--porcelain'], { cwd: c.cwd }) || '').split('\n').filter(Boolean).length;
+  const subject = tryGit(['log', '-1', '--format=%s'], { cwd: c.cwd }) || '';
+  const tip = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
+  const left = dirty ? `; ${dirty} uncommitted file(s) on ${require('os').hostname()}` : '';
+  if (tip - 6e4 > board.stamp(item.fields.seen || item.fields.since)) { // stamps are to the minute
+    boardEdit(c, cfg, 'next', { slug: item.slug, text: `resume from "${subject}"${pushed ? ' (pushed)' : ' (not pushed)'}${left} [auto]` }, `board: checkpoint ${item.slug}`);
+  } else if (left && !/\[auto\]$/.test(item.fields.next || '')) {
+    boardEdit(c, cfg, 'next', { slug: item.slug, text: `${item.fields.next || item.title}${left} [auto]` }, `board: checkpoint ${item.slug}`);
+  }
+  console.log(`checkpoint ${item.slug}: ${ahead} commit(s) ahead${pushed ? ', pushed' : ''}${dirty ? `, ${dirty} uncommitted` : ''}`);
+}
+
+/** Claim the first item that can start; if none, the oldest silent claim (its branch carries on). */
+function take(c, cfg, opt) {
+  sync(c, cfg, { quiet: true });
+  const b = board.loadBoard(readShared(c, cfg.files.board, { fetch: false }));
+  const g = view.classify(c, cfg, b);
+  const fits = (i) => !opt.track || i.track === opt.track;
+  const next = g.startable.find(fits);
+  if (next) return start(c, cfg, next.slug, opt);
+  const fresh = (i) => (i.fields.branch && c.remote && tryGit(['fetch', '-q', c.remote, `+refs/heads/${i.fields.branch}:refs/remotes/${c.remote}/${i.fields.branch}`], { cwd: c.cwd }), view.isStale(c, cfg, i)); // its latest pushed commit counts
+  const silent = g.inProgress.filter((i) => fits(i) && view.isStale(c, cfg, i) && fresh(i)).sort((x, y) => view.lastActive(c, x) - view.lastActive(c, y))[0];
+  if (silent) {
+    console.log(`taking over ${silent.slug}: no activity for ${cfg.leaseHours}h (was ${silent.fields.by || '?'}); next: ${silent.fields.next || '-'}`);
+    return start(c, cfg, silent.slug, { ...opt, branch: silent.fields.branch, takeover: true, expect: silent.fields.seen || silent.fields.since });
+  }
+  const why = [...g.blocked.map((i) => `${i.slug}: ${board.blocker(b, i)}`), ...(g.inbox.length ? [`${g.inbox.length} inbox drop(s) to triage`] : [])];
+  console.log(`nothing to start${why.length ? ` (${why.join('; ')})` : ''}`);
+  process.exit(3);
+}
+
+/**
+ * Once per project (idempotent): pre-4.2 sections go to the archive and their open work to the
+ * inbox; the launcher and the routine block land on the default branch for hookless sessions.
+ */
+function migrate(c, cfg) {
+  const has = (f) => Boolean(readShared(c, f, { fetch: false }));
+  const agentFile = routine.target(has);
+  let moved = '';
+  let drops = [];
+  const edits = {
+    [cfg.files.board]: (t) => {
+      const b = board.loadBoard(t);
+      const fence = (n) => new RegExp(`<!-- lifecycle:${n}-begin -->[\\s\\S]*?<!-- lifecycle:${n}-end -->`);
+      const title = (/^# .*$/m.exec(t) || ['# Work State'])[0];
+      moved = b.text.replace(fence('board'), '').replace(fence('done'), '').replace(title, '').replace(/^The shared board[\s\S]*?(\n\s*\n|$)/m, '').replace(/^## (Board|Done)\s*$/gm, '').trim();
+      if (!moved) return t;
+      drops = board.legacyOpen(t).filter((d) => !b.items.some((i) => i && d.includes(i.slug)));
+      const fenced = (n, ls) => `<!-- lifecycle:${n}-begin -->\n${ls.map((l) => `${l}\n`).join('')}<!-- lifecycle:${n}-end -->`;
+      let out = `${title}\n\nThe shared board: changes only through \`ws.js\`, on the default branch. Older sections: ${cfg.files.archive}.\n\n## Board\n\n${fenced('board', b.raw)}\n\n## Done\n\n${fenced('done', b.done)}\n`;
+      for (const d of drops) out = board.apply(out, 'inbox', { text: d.length > 140 ? `${d.slice(0, 110)}… (whole: archive)` : d });
+      return out;
+    },
+    [cfg.files.archive]: (t) => (moved ? `${t || '# Work-state sections archived by ws.js migrate\n'}\n## ${board.today()}\n\n${moved}\n` : t),
+    [routine.LAUNCHER]: () => routine.launcherText(),
+    [agentFile]: (t) => routine.withBlock(t),
+  };
+  const r = updateShared(c, edits, 'board: migrate to 4.2');
+  const what = [moved && `old sections in ${cfg.files.archive}`, drops.length && `${drops.length} open lines in the inbox`, `${routine.LAUNCHER} and the routine in ${agentFile}`].filter(Boolean).join(', ');
+  console.log(r.changed ? `migrated on ${where(c, r)}: ${what}` : 'migrate: nothing to change');
 }
 
 function main() {
@@ -157,13 +255,36 @@ function main() {
         return sync(c, cfg);
       case 'start':
         return start(c, cfg, slug, opt);
+      case 'take':
+        return take(c, cfg, opt);
+      case 'recent':
+        return recent(c, Number(slug) || 10);
+      case 'checkpoint':
+        return checkpoint(c, cfg);
+      case 'notes':
+        board.apply(readShared(c, cfg.files.board), 'set', { slug }); // the item must exist
+        return printNotes(c, cfg, slug, { always: true });
+      case 'migrate':
+        return migrate(c, cfg);
+      case 'inbox': {
+        const r = boardEdit(c, cfg, 'inbox', { text: pos.join(' ') }, 'board: inbox');
+        return console.log(`in the inbox on ${where(c, r)}`);
+      }
+      case 'note': {
+        if (!text.trim()) die('note needs a line');
+        board.apply(readShared(c, cfg.files.board), 'set', { slug }); // the item must exist
+        const r = updateShared(c, { [notesFile(cfg, slug)]: (t) => board.prepend(t, `${date} | ${text}`, `# ${slug}\n\nO's feedback and details for this item, newest first. O may edit this file directly on the default branch.`) }, `memory: note ${slug}`);
+        return console.log(`note written to ${notesFile(cfg, slug)} on ${where(c, r)}`);
+      }
+      case 'set':
+      case 'drop':
       case 'add':
       case 'next':
       case 'wait':
       case 'pr':
       case 'release':
       case 'done': {
-        const r = boardEdit(c, cfg, cmd, { slug, track: opt.track, title: opt.title, text }, `board: ${cmd} ${slug}`);
+        const r = boardEdit(c, cfg, cmd, { slug, track: opt.track, title: opt.title, text, after: opt.after, waits: opt.waits, before: opt.before }, `board: ${cmd} ${slug}`);
         return console.log(r.changed ? `${cmd} ${slug} on ${where(c, r)}` : `${cmd} ${slug}: no change`);
       }
       case 'log':

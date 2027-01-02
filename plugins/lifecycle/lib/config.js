@@ -11,11 +11,15 @@ const DEFAULTS = {
     lessons: '.project-brain/inbox/lessons.md',
     goal: '.project-brain/goal.md',
     adr: 'docs/adr',
+    notes: '.project-brain/items',
+    archive: '.project-brain/archive/work-state-legacy.md',
   },
-  staleDays: 7,
+  leaseHours: 24,
+  nudgeMinutes: 60,
   tests: null,
   advisors: {},
   review: { runner: 'auto' },
+  ship: { checks: 'auto', waitMinutes: 8 },
 };
 
 function load(root) {
@@ -25,7 +29,9 @@ function load(root) {
   } catch (e) {
     if (e.code !== 'ENOENT') process.stderr.write(`note: .ai-workspace/lifecycle.json ignored (${e.message})\n`);
   }
-  return { ...DEFAULTS, ...user, files: { ...DEFAULTS.files, ...(user.files || {}) } };
+  const cfg = { ...DEFAULTS, ...user, files: { ...DEFAULTS.files, ...(user.files || {}) }, ship: { ...DEFAULTS.ship, ...(user.ship || {}) } };
+  if (user.staleDays && !user.leaseHours) cfg.leaseHours = user.staleDays * 24; // pre-4.2 key
+  return cfg;
 }
 
 module.exports = { load, DEFAULTS };

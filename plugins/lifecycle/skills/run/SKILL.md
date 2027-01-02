@@ -7,11 +7,11 @@ description: Use at the start of any piece of work (bug, change, feature, questi
 
 `L` below = `${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}` (the session-start digest prints the absolute path).
 
-1. **Board first.** `node "$L/scripts/ws.js"` shows what is in progress, waiting on the owner (O) and ready, as the default branch has it now. Never start an item someone else holds.
-2. **Size it** with the rule (`node "$L/scripts/route.js"` prints it). Unsure → the smaller track; promote when scouting proves it bigger.
-3. **Claim it:** `node "$L/scripts/ws.js" start <slug> --track <track> --title "<title>"`. It claims the item on the default branch and opens `.worktrees/<slug>` (or keeps your current branch if your tool already gave you one). Work only there.
+1. **Board first.** `node "$L/scripts/ws.js"` shows in progress, waiting on O, what can start, what is blocked and the inbox, as the default branch has it now (it records PRs and closes merged items first). Inbox drops → skill `triage` first. Never start an item someone else holds.
+2. **No request of your own?** `node "$L/scripts/ws.js" take` claims the first item that can start and opens its worktree; go to step 4.
+3. **A request:** size it with the rule (`node "$L/scripts/route.js"`; unsure → the smaller track), then `node "$L/scripts/ws.js" start <slug> --track <track> --title "<title>"`. It claims the item and opens `.worktrees/<slug>` from the fresh default branch (or keeps your current branch if your tool gave you one). Work only there.
 4. **Follow the track:** `node "$L/scripts/route.js" <track>` prints the steps. Do those steps, nothing more.
-5. **Keep the board true:** `ws.js next <slug> "<next step>"` when you stop or finish a step; `ws.js wait <slug> "<question>"` when only O can answer; `ship.js` records the PR; the item is done when the PR merges.
+5. **Keep the board true:** `ws.js next <slug> "<next step>"` when you stop or finish a step; `ws.js set <slug> --after <other>` or `--waits "<what>"` when blocked; `ws.js wait <slug> "<question>"` when only O can answer. Bugs or ideas outside the item → `ws.js inbox "<text>"`, never fixed here. `ship.js` hands over (default branch merged in, full tests, PR, board); the item is done when O merges.
 
 ## Asking instead of stopping
 Before asking O anything, ask the advisor that owns it, as a sub-agent with fresh context (Claude/Devin/Cursor: the agent by name; Codex: spawn the custom agent; no sub-agents: answer it yourself in a separate pass using only that advisor's file and sources):

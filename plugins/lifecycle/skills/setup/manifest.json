@@ -1,5 +1,5 @@
 {
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Installation manifest for lifecycle plugin",
   "global_files": [
     {
@@ -19,10 +19,6 @@
     {
       "source": "templates/project/.project-brain/goal.md",
       "target": ".project-brain/goal.md"
-    },
-    {
-      "source": "templates/project/.project-brain/memory/history.md",
-      "target": ".project-brain/memory/history.md"
     },
     {
       "source": "templates/project/.project-brain/memory/instructions.md",

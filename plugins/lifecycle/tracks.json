@@ -27,11 +27,12 @@
           "label": "Session",
           "steps": [
             {"id": "setup", "title": "setup", "mode": "script", "who": "hook", "run": "skills/setup/script.js", "why": "SessionStart. Creates missing project files once per plugin version."},
-            {"id": "prime", "title": "prime", "mode": "script", "who": "hook", "run": "skills/prime/run.js", "why": "SessionStart. Prints the board from the default branch (in progress, waiting on O, ready) and the always-on rules. Skipped on resume."},
+            {"id": "prime", "title": "prime", "mode": "script", "who": "hook", "run": "skills/prime/run.js", "why": "SessionStart (cloud: .ai-workspace/lc.js prime). Prints the board from the default branch: in progress, waiting on O, can start, blocked, inbox; and the routine. Skipped on resume."},
+            {"id": "triage", "title": "triage the inbox", "mode": "main", "who": "agent", "skill": "triage", "run": "scripts/ws.js add|note|drop", "when": "the inbox has drops", "why": "Every drop becomes a sized item or lands where it belongs, so O only ever drops things in."},
             {"id": "goal", "title": "goal + founding ADRs", "mode": "main", "who": "agent", "skill": "adr", "when": "the goal file is not filled and the work needs a trade-off or ADR (new project: first)", "why": "Purpose, lifetime, priorities, constraints into the goal file: drafted from the repo, O asked only for what's missing, in one message. Never holds up the user's request. New project: then the founding ADRs."},
-            {"id": "pick", "title": "pick or size the work", "mode": "main", "who": "agent", "skill": "run", "why": "Continue your item, take a ready one, or size a new request with the size rule. The track decides everything after this."},
+            {"id": "pick", "title": "pick or size the work", "mode": "main", "who": "agent", "skill": "run", "run": "scripts/ws.js take", "why": "Continue your item, `ws.js take` the first one that can start, or size a new request with the size rule. The track decides everything after this."},
             {"id": "track", "title": "run its track", "mode": "main", "who": "agent", "run": "scripts/route.js <track>", "why": "route.js prints the chosen track as a checklist. Only that track's steps run."},
-            {"id": "wrap", "title": "wrap", "mode": "main", "who": "agent", "skill": "wrap", "run": "scripts/ws.js next|log", "why": "Leave the board true for the next agent; turn review findings into lessons so the agents improve."}
+            {"id": "wrap", "title": "wrap", "mode": "main", "who": "agent", "skill": "wrap", "run": "scripts/ws.js checkpoint|next", "why": "Branch pushed and the board note exact for the next agent. /clear and session end run checkpoint by themselves (SessionEnd hook)."}
           ]
         }
       ]
@@ -51,7 +52,7 @@
             {"id": "test", "title": "affected tests", "mode": "script", "who": "script", "run": "scripts/test.js --scope affected", "test": "affected", "why": "One line on green. Full suite only if a shared file (config, dependencies, public API) changed."},
             {"id": "check", "title": "read your diff", "mode": "main", "who": "agent", "skill": "engineering", "why": "Once: scope, leftovers, debug code, the engineering checklist and standard.md's Design (no per-case ifs, fix in the shared layer). No reviewer sub-agent for a patch."},
             {"id": "design", "title": "design check", "mode": "script", "who": "script", "run": "scripts/review.js --lens design,footprint", "when": "a review runner is set up (exit 3: skip)", "why": "Another agent checks only design and footprint: per-case patches are small diffs. Fix what it finds, or note why not in the PR."},
-            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js", "why": "Push, PR, PR recorded on the board."},
+            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js --scope affected", "test": "ci", "why": "Merges the fresh default branch in, push, PR; GitHub CI checks it (no CI: affected tests here). Green: the item waits on O."},
             {"id": "merge", "title": "merge", "mode": "gate", "who": "O", "why": "Always the owner's. The board marks the item done when the PR merges (ws.js sync)."}
           ]
         }
@@ -73,8 +74,7 @@
             {"id": "build", "title": "build", "mode": "main", "who": "agent", "skill": "engineering", "test": "affected", "loop": {"with": "self", "max": 3}, "why": "Small steps, tests with the code. Bugs and logic test-first. ws.js next after each step."},
             {"id": "qa", "title": "done?", "mode": "sub", "who": "advisor", "agent": "qa", "why": "Runs the checks and holds the result against the request. Answers done or numbered gaps."},
             {"id": "review", "title": "independent review", "mode": "sub", "who": "advisor", "agent": "reviewer", "skill": "review", "run": "scripts/review.js", "loop": {"with": "fix", "max": 2}, "why": "Someone who didn't write it. Fix every BROKEN item; record SYSTEM lines (ws.js lesson). Still broken after two rounds → architect or product, then the PR with the open item noted."},
-            {"id": "full", "title": "full suite", "mode": "script", "who": "script", "run": "scripts/test.js --scope full", "test": "full", "why": "Once, after the last fix."},
-            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js", "why": "Push, PR, PR on the board."},
+            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js", "test": "ci", "why": "Merges the fresh default branch in, push, PR; GitHub CI runs the full suite and ship waits for it (no CI: the suite runs here). Green: the item waits on O."},
             {"id": "merge", "title": "merge", "mode": "gate", "who": "O", "why": "Always the owner's."}
           ]
         }
@@ -114,10 +114,10 @@
           "gate": "merge",
           "steps": [
             {"id": "build", "title": "build tasks", "mode": "main", "who": "agent", "skill": "engineering", "parallel": "independent tasks", "test": "affected", "loop": {"with": "self", "max": 3}, "why": "Task by task, ticking plan.md. Parallel sub-agents only for tasks the plan marks independent, each in its own worktree if your tool isolates them."},
-            {"id": "phase-test", "title": "phase tests", "mode": "script", "who": "script", "run": "scripts/test.js --scope full", "test": "full", "why": "After each plan phase, not after each edit."},
+            {"id": "phase-test", "title": "phase tests", "mode": "script", "who": "script", "run": "scripts/test.js --scope affected", "test": "affected", "why": "After each plan phase, not after each edit. The full suite runs in CI at ship."},
             {"id": "qa", "title": "done?", "mode": "sub", "who": "advisor", "agent": "qa", "why": "Each done-check from the brief and plan, by running it."},
             {"id": "review", "title": "independent review", "mode": "sub", "who": "advisor", "agent": "reviewer", "skill": "review", "run": "scripts/review.js", "loop": {"with": "fix", "max": 2}, "why": "Against the spec and plan; design and footprint first. record SYSTEM lines (ws.js lesson)."},
-            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js", "why": "Push, PR, PR on the board."},
+            {"id": "ship", "title": "ship", "mode": "script", "who": "script", "skill": "ship", "run": "scripts/ship.js", "test": "ci", "why": "Merges the fresh default branch in, push, PR; GitHub CI runs the full suite and ship waits for it (no CI: the suite runs here). Green: the item waits on O."},
             {"id": "merge", "title": "merge", "mode": "gate", "who": "O", "why": "Always the owner's."}
           ]
         }

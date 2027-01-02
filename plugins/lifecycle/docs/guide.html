@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lifecycle 4.2 — how to work with it</title>
+<style>
+  :root { --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --card: #ffffff; --line: #e4e1da; --accent: #3b6ea8; --ok: #2f7d4f; --wait: #a86a12; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #171716; --fg: #ecebe7; --muted: #a09e98; --card: #211f1d; --line: #35322e; --accent: #7fa8d8; --ok: #6fbf8e; --wait: #e0a64b; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 96px; }
+  section { display: none; }
+  section.on { display: block; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  h2 { font-size: 24px; margin: 0 0 14px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 12px 0; }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 15px; }
+  .step b { color: var(--accent); }
+  .arrow { color: var(--muted); }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 14px; line-height: 1.45; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 7px 6px; text-align: left; vertical-align: top; }
+  .you { color: var(--wait); font-weight: 600; }
+  .auto { color: var(--ok); font-weight: 600; }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; justify-content: center; align-items: center; padding: 12px; background: var(--bg); border-top: 1px solid var(--line); }
+  button { font: inherit; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  #count { color: var(--muted); min-width: 64px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+
+<section>
+  <h1>lifecycle 4.2</h1>
+  <p class="sub">You drop things in. Agents keep the board true and run the same routine every time.</p>
+  <div class="card"><b>The one rule:</b> a task message can be just "here's the bug". Claiming, the worktree, pulling master, checks, the PR and the board are the system's job, not yours.</div>
+  <div class="flow">
+    <span class="step"><b>drop</b> inbox</span><span class="arrow">→</span>
+    <span class="step"><b>triage</b> sized item</span><span class="arrow">→</span>
+    <span class="step"><b>take</b> worktree from master</span><span class="arrow">→</span>
+    <span class="step"><b>work</b> + review</span><span class="arrow">→</span>
+    <span class="step"><b>ship</b> PR + CI</span><span class="arrow">→</span>
+    <span class="step"><b>you merge</b></span><span class="arrow">→</span>
+    <span class="step"><b>done</b>, next unblocks</span>
+  </div>
+  <p class="sub">← → or the buttons to move between slides.</p>
+</section>
+
+<section>
+  <h2>1. Dropping something in</h2>
+  <p>Anything: a bug you saw, an idea, feedback on a lesson. It lands in the board's inbox as a <code>[.]</code> line.</p>
+  <pre><code>node .ai-workspace/lc.js ws inbox "C03: the door peeks through in lesson 2"</code></pre>
+  <table>
+    <tr><th>Where you are</th><th>How</th></tr>
+    <tr><td>In any agent session</td><td>Tell it. It runs <code>ws.js inbox</code> (the rule says so).</td></tr>
+    <tr><td>In the Duet chat</td><td>Tell Claude; once you pick it as the front door, it adds the drop to the right project's inbox.</td></tr>
+    <tr><td>Feedback on a task that exists</td><td>Write it in that task's notes file (slide 5).</td></tr>
+  </table>
+  <p>Agents use the same inbox for bugs they find mid-task, instead of fixing them there.</p>
+</section>
+
+<section>
+  <h2>2. Opening a session (or /clear)</h2>
+  <p>A script prints a short digest into the session: no LLM call, about 2.5 KB of context.</p>
+  <pre><code>You are claude. Board on master: 2 in progress, 1 waiting on O, 3 can start, 1 blocked, 2 in the inbox.
+Inbox: 2 drop(s); skill `triage` first.
+Next for you: c05-voices (task) — Hebrew voices C05-C06. `ws.js take` claims it.
+Goal: .project-brain/goal.md; read it before a trade-off or ADR.
+Owner decides: money or paid services; anything public; …
+## The routine …</code></pre>
+  <p>If the session is on a branch it already holds, it sees <b>"You hold &lt;item&gt;: &lt;next step&gt;"</b> instead and continues. The full board is <code>ws.js</code>; what merged lately is <code>ws.js recent</code>.</p>
+  <p class="sub">Cloud sessions and Duet threads have no hooks: the block in CLAUDE.md tells them to run <code>node .ai-workspace/lc.js prime</code> first.</p>
+</section>
+
+<section>
+  <h2>3. What the agent does by itself</h2>
+  <table>
+    <tr><th>Step</th><th>What runs it</th></tr>
+    <tr><td>Triage the inbox: each drop becomes a sized item, a note on an item, or a decision</td><td>skill <code>triage</code></td></tr>
+    <tr><td>Claim the first item that can start, open a worktree from fresh master</td><td><code>ws.js take</code></td></tr>
+    <tr><td>Never commit or push on master</td><td class="auto">guard hook blocks it</td></tr>
+    <tr><td>Follow the track: patch, task, feature or spike; review by your standard</td><td>skills <code>run</code>, <code>review</code></td></tr>
+    <tr><td>Merge master in, push, open the PR, wait for GitHub CI</td><td><code>ship.js</code></td></tr>
+    <tr><td>CI green → the item moves to <span class="you">waiting on O</span>; red → it fixes and ships again</td><td><code>ship.js</code></td></tr>
+  </table>
+  <p>The full suite runs on GitHub CI; agents still run the affected tests locally while building. A repo without CI runs the full suite locally at ship.</p>
+</section>
+
+<section>
+  <h2>4. Reading the board</h2>
+  <pre><code>- [~] **c04-polish** (task) — Polish C04 | branch: c04-polish | by: claude | seen: 2027-01-02T11:20Z | next: play-through L10-L60
+- [?] **fix-tap** (patch) — Tap under the bar | pr: #66 | next: O: review and merge PR #66
+- [ ] **division-anim** (task) — Animate division | after: ci-green
+- [ ] **c05-voices** (task) — Hebrew voices | waits: ElevenLabs credit, resets 2027-01-31
+- [.] **drop-2701021135** — the door in C03 peeks through</code></pre>
+  <table>
+    <tr><td><code>[.]</code></td><td>inbox drop, not sorted yet</td></tr>
+    <tr><td><code>[ ]</code></td><td>ready; first line that can start = next</td></tr>
+    <tr><td><code>[~]</code></td><td>someone is on it (branch, agent, last activity)</td></tr>
+    <tr><td><code>[?]</code></td><td class="you">waiting on you: a question, or a PR to review and merge</td></tr>
+    <tr><td><code>after:</code></td><td>blocked until that item merges</td></tr>
+    <tr><td><code>waits:</code></td><td>blocked by something outside the repo</td></tr>
+  </table>
+  <p>An in-progress item with no commit and no board update for 24 hours is free for the next agent to take over, on the same branch.</p>
+</section>
+
+<section>
+  <h2>5. Giving feedback on a task</h2>
+  <p>Each item can have a notes file on master: <code>.project-brain/items/&lt;slug&gt;.md</code>. Write your feedback there instead of in the chat, so it survives <code>/clear</code> and compaction.</p>
+  <table>
+    <tr><th>You</th><th>How</th></tr>
+    <tr><td>From a session</td><td><code>ws.js note c03-colors "the door peeks; slow the last line"</code></td></tr>
+    <tr><td>From GitHub</td><td>Edit the file on master in the browser.</td></tr>
+    <tr><td>From the Duet chat</td><td>Tell Claude the item and the note (once it is your front door).</td></tr>
+  </table>
+  <p>The agent sees the notes when it takes the item, runs <code>ws.js notes &lt;slug&gt;</code> after a compact, and the board's "next" keeps the one-line resume point.</p>
+</section>
+
+<section>
+  <h2>6. /clear, exit, compact</h2>
+  <div class="flow">
+    <span class="step"><b>/clear</b> or exit</span><span class="arrow">→</span>
+    <span class="step">SessionEnd hook</span><span class="arrow">→</span>
+    <span class="step"><code>ws.js checkpoint</code></span><span class="arrow">→</span>
+    <span class="step">branch pushed, note refreshed</span><span class="arrow">→</span>
+    <span class="step">next session: "You hold … / Next for you …"</span>
+  </div>
+  <ul>
+    <li><span class="auto">Automatic:</span> commits are pushed, and on an item in progress a note older than the last commit becomes <i>resume from "&lt;last commit&gt;"</i>. A question waiting on you stays as it is.</li>
+    <li>Compaction: a hook asks the summary to keep the item and its notes command, and the digest runs again after it.</li>
+    <li>Where hooks don't run, <code>ws.js checkpoint</code> by hand does the same, and a claim still counts as alive while its branch gets commits.</li>
+    <li>Uncommitted files stay on that machine; the note names the machine.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>7. The PR and the merge</h2>
+  <ol>
+    <li>The PR appears under <span class="you">Waiting on O</span> on the board, and the agent tells you.</li>
+    <li>You review and merge on GitHub. Nothing else to update.</li>
+    <li>The next <code>ws.js</code> or <code>take</code> marks the item done and unblocks every item with <code>after:</code> it.</li>
+    <li>Changes requested instead? The agent fixes, runs <code>ws.js next</code>, and ships again.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>8. Your part, and what it costs</h2>
+  <table>
+    <tr><th class="you">You do</th><th class="auto">The system does</th></tr>
+    <tr><td>Drop things in; write feedback in notes</td><td>Sorting, claiming, worktrees, master merges, PRs, the board</td></tr>
+    <tr><td>Answer <code>[?]</code> questions</td><td>Advisors answer the rest first</td></tr>
+    <tr><td>Review and merge PRs</td><td>Close items and unblock the next ones</td></tr>
+  </table>
+  <p>Prime, checkpoint, recent, sync and the guard are scripts: no LLM calls. What costs tokens is the short digest at session start and the agent's own work. CI runs on GitHub.</p>
+  <p class="sub">One-time per project: <code>ws.js migrate</code> (archives old work-state sections, adds the launcher and the CLAUDE.md block).</p>
+</section>
+
+</main>
+<nav><button id="prev">← Back</button><span id="count"></span><button id="next">Next →</button></nav>
+<script>
+  const s = [...document.querySelectorAll('section')];
+  let i = Math.max(0, Math.min(s.length - 1, Number(location.hash.slice(1)) || 0));
+  const show = () => { s.forEach((x, k) => x.classList.toggle('on', k === i)); document.getElementById('count').textContent = `${i + 1} / ${s.length}`; history.replaceState(null, '', `#${i}`); };
+  const go = (d) => { i = Math.max(0, Math.min(s.length - 1, i + d)); show(); };
+  document.getElementById('prev').onclick = () => go(-1);
+  document.getElementById('next').onclick = () => go(1);
+  addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); });
+  show();
+</script>
+</body>
+</html>
