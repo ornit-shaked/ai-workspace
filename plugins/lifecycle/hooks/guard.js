@@ -7,6 +7,9 @@
  *     - tracked files changed on the default branch,
  *     - a branch with commits has no board item, or
  *     - the branch has commits newer than its board item's `seen:` by more than nudgeMinutes.
+ *   SessionEnd (/clear, exit, …): starts `ws.js checkpoint` in the background (the hook has 1.5 s),
+ *     so the branch is pushed and the board shows where it stopped, with or without wrap.
+ *   PreCompact: tells the compaction summary to keep the item, its note and its notes file.
  * Silent outside lifecycle projects (no board on the default branch) and for workers.
  */
 const os = require('os');
@@ -90,6 +93,17 @@ input().then((ev) => {
   if (!text.includes('<!-- lifecycle:board-begin -->')) process.exit(0); // not a lifecycle project
   const onBase = c.branch === c.base;
 
+  if (ev.hook_event_name === 'SessionEnd') {
+    if (onBase) process.exit(0);
+    const { spawn } = require('child_process');
+    spawn(process.execPath, [path.resolve(__dirname, '..', 'scripts', 'ws.js'), 'checkpoint'], { cwd: c.cwd, detached: true, stdio: 'ignore' }).unref();
+    process.exit(0);
+  }
+  if (ev.hook_event_name === 'PreCompact') {
+    const held = board.loadBoard(text).items.find((i) => i && i.fields.branch === c.branch);
+    if (held) process.stdout.write(`Keep in the summary: this session works on board item ${held.slug} (branch ${c.branch}); next step on the board: ${held.fields.next || '-'}; after compaction run ${WS} notes ${held.slug} for O's notes.\n`);
+    process.exit(0);
+  }
   if (ev.hook_event_name !== 'Stop' || ev.stop_hook_active) process.exit(0);
   const block = (reason) => out({ decision: 'block', reason });
   if (onBase) {

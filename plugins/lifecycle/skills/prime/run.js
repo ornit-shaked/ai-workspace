@@ -52,44 +52,40 @@ function rules() {
   return body.split('${CLAUDE_PLUGIN_ROOT:-$DEVIN_PLUGIN_ROOT}').join(pluginRoot).trim();
 }
 
-function lastHistoryLine(content) {
-  const idx = content.search(/(^|\n)---\n/);
-  const body = idx === -1 ? content : content.slice(idx).replace(/^\n?---\n/, '');
-  const line = body.split('\n').find((l) => /^\d{4}-\d{2}-\d{2} \|/.test(l.trim()));
-  return line ? (line.length > 180 ? line.slice(0, 177) + '...' : line.trim()) : '';
-}
-
+/** Who this session is and what it does next, in a few lines; the full board and recent merges stay behind commands. */
 function digest(root) {
   const lines = [];
-  let c = null;
-  let board, cfg;
   let groups = null;
   try {
     const { ctx, readShared } = require('../../lib/git');
-    const { loadBoard } = require('../../lib/board');
-    cfg = require('../../lib/config').load(root);
-    c = ctx(root);
+    const board = require('../../lib/board');
+    const cfg = require('../../lib/config').load(root);
+    const c = ctx(root);
     const ws = readShared(c, cfg.files.board, { fetch: false });
-    const b = loadBoard(ws);
-    board = b.items.filter(Boolean);
-    const v = require('../../lib/view').lines(c, cfg, b);
-    lines.push(...v.lines);
-    groups = v.groups;
-    const legacy = require('../../lib/board').legacyOpen(ws).length;
+    const b = board.loadBoard(ws);
+    const g = require('../../lib/view').classify(c, cfg, b);
+    groups = g;
+    const role = process.env.LIFECYCLE_ROLE || '';
+    lines.push(`You are ${require('../../lib/agent').agentName()}${role ? ` (${role})` : ''}. Board on ${c.base}: ${counts(g)}. Full board: \`ws.js\`; merged lately: \`ws.js recent\`.`);
+    const mine = c.branch && c.branch !== c.base && b.items.find((i) => i && i.fields.branch === c.branch);
+    if (mine) lines.push(`You hold ${mine.slug} (${mine.track}) on ${c.branch}: ${mine.fields.next || mine.title}. O's notes: \`ws.js notes ${mine.slug}\`.`);
+    else {
+      if (g.inbox.length) lines.push(`Inbox: ${g.inbox.length} drop(s); skill \`triage\` first.`);
+      const next = g.startable[0];
+      lines.push(next ? `Next for you: ${next.slug} (${next.track}) — ${next.title}. \`ws.js take\` claims it.` : `Nothing can start now${g.blocked.length ? ` (${g.blocked.map((i) => `${i.slug}: ${board.blocker(b, i)}`).slice(0, 3).join('; ')})` : ''}.`);
+      if (c.branch && c.branch !== c.base && c.branch !== 'HEAD') lines.push(`You are on ${c.branch}, which has no board item.`);
+    }
+    const legacy = board.legacyOpen(ws).length;
     const launcher = readShared(c, require('../../lib/routine').LAUNCHER, { fetch: false });
     if (legacy || !launcher) lines.push(`Not migrated to lifecycle 4.2${legacy ? ` (${legacy} open lines in old sections)` : ''}: run \`ws.js migrate\` once.`);
-    const last = lastHistoryLine(readShared(c, cfg.files.history, { fetch: false }));
-    if (last) lines.push(`Last session: ${last}`);
-    if (c.branch && c.branch !== c.base && c.branch !== 'HEAD') {
-      const mine = board.find((i) => i.fields.branch === c.branch);
-      lines.push(mine ? `You are on ${c.branch}: ${mine.slug}.` : `You are on ${c.branch} (not on the board).`);
-    }
   } catch {
-    board = [];
+    lines.push('No board here (not a git repository with lifecycle).');
   }
-  if (!lines.length) lines.push('Board empty.');
-  const n = (k) => (groups ? groups[k].length : 0);
-  return { lines, summary: `lifecycle: ${n('inProgress')} in progress, ${n('waiting')} waiting on you, ${n('startable')} can start, ${n('blocked')} blocked, ${n('inbox')} in the inbox` };
+  return { lines, summary: `lifecycle: ${groups ? counts(groups) : 'no board'}` };
+}
+
+function counts(g) {
+  return `${g.inProgress.length} in progress, ${g.waiting.length} waiting on O, ${g.startable.length} can start, ${g.blocked.length} blocked, ${g.inbox.length} in the inbox`;
 }
 
 const GOAL_TEMPLATE = path.join(pluginRoot, 'skills', 'setup', 'templates', 'project', '.project-brain', 'goal.md');
@@ -113,7 +109,7 @@ function capBytes(text, max) {
   return `${out}...`;
 }
 
-/** The goal file's fields (≤1.5 KB), always with an owner list; a note when fields are missing. */
+/** The goal file by path, with its owner list (always) and a note when it isn't filled; its fields stay in the file. */
 function goal(root) {
   let file = '.project-brain/goal.md';
   let fields = [];
@@ -132,13 +128,9 @@ function goal(root) {
       owner = null;
     }
   }
-  const filled = fields.filter((f) => !isOwner(f));
-  const line = (f) => `${f.name}: ${f.value}`;
-  const ownerLine = owner ? `\n${line(owner)}` : '';
-  const note = filled.length < 3
-    ? `\nGoal not filled (${file}). Before the first trade-off or ADR, draft it from the repo (README, vision or roadmap, AGENTS.md, ADRs) and ask O only for what's missing, in one message. Never hold the user's request for it.`
-    : '';
-  return `Goal (${file}):\n${capBytes(filled.map(line).join('\n'), 1536 - Buffer.byteLength(ownerLine))}${ownerLine}${note}`;
+  const filled = fields.filter((f) => !isOwner(f)).length >= 3;
+  const note = filled ? '' : ' Not filled: before the first trade-off or ADR, draft it from the repo and ask O only for what is missing, in one message; never hold the user\'s request for it.';
+  return `Goal: ${file}; read it before a trade-off or ADR.${note}${owner ? `\nOwner decides: ${capBytes(owner.value, 600)}` : ''}`;
 }
 
 /** Learned preferences (instructions.md) without headers and template text, ≤2 KB. */
@@ -162,7 +154,7 @@ hookInput().then((input) => {
   if (input.source === 'resume' || isWorker(root)) process.exit(0);
   const d = digest(root);
   const prefs = instructions(root);
-  const context = `Lifecycle digest (board from the default branch; \`ws.js\` refreshes it). Act on the user's message as a board item (skill \`run\`); with none, continue your item or \`ws.js take\`.\n\n${goal(root)}\n\n${d.lines.join('\n')}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
+  const context = `Lifecycle digest. Act on the user's message as a board item (skill \`run\`); with none, continue your item or \`ws.js take\`.\n${d.lines.join('\n')}\n${goal(root)}\n\n${rules()}${prefs ? `\n\nLearned preferences (instructions.md, apply silently):\n${prefs}` : ''}`;
   const out = asText
     ? context
     : JSON.stringify({ systemMessage: d.summary, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });

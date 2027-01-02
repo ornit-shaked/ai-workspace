@@ -6,6 +6,7 @@ Done when: 1. `ws.js take` claims the first startable item, skips `after`/`waits
            3. `ship.js` refuses to push until the default branch is merged in and tests pass (test).
            4. guard denies a commit on the default branch and holds a stale Stop once (test).
            5. `ws.js inbox` + skill `triage` + `ws.js migrate` move kiddi-verse's old sections out and its backlog into drops (test on its shape).
-Not doing: self-restarting runner (next step), cloud scheduled tasks, cross-repo routing in code.
+           6. /clear leaves the branch pushed and the board note current with no wrap (test: SessionEnd).
+Not doing: self-restarting runner (next step), cloud scheduled tasks, cross-repo routing in code, a new learning loop (separate research).
 Risk:      hooks, a new command contract, every project's CLAUDE.md.
 Open:      where O's single front door lives (decision for O); cloud sessions writing the board on master (decision for O).

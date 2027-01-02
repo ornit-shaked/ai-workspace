@@ -4,7 +4,7 @@ Right-sized process for any coding agent: small work stays cheap, big work gets 
 
 **Version:** 4.2.0 • **License:** MIT • **Works with:** Claude Code, Devin (plugin), Codex, Cursor (`scripts/export.js`) • Upgrading: [UPGRADE-4.2.md](UPGRADE-4.2.md) · from 3.x: [UPGRADE-4.0.md](UPGRADE-4.0.md)
 
-**See the flow:** open [docs/flow.html](docs/flow.html) in a browser (offline, one file). It is drawn from [tracks.json](tracks.json), the same file the agents follow.
+**How to work with it:** [docs/guide.html](docs/guide.html), a short slide walkthrough (offline). **The tracks:** [docs/flow.html](docs/flow.html), drawn from [tracks.json](tracks.json), the same file the agents follow.
 
 ---
 
@@ -26,7 +26,9 @@ Right-sized process for any coding agent: small work stays cheap, big work gets 
       └─ Feature  bigger / risky  → claim → brief → spec → review → architect approves
                                     → plan → review → architect approves → build → qa → review → PR
       │
- ship.js ─ merges the fresh default branch in, tests, push, PR; the item waits on you to review and merge
+ ship.js ─ merges the fresh default branch in, push, PR, waits for GitHub CI; green → the item waits on you
+      │
+ /clear or exit ─ SessionEnd runs ws.js checkpoint: branch pushed, board note refreshed (no LLM)
       │
  you merge ─ the board marks it done; items waiting on it can start
 ```
@@ -58,11 +60,12 @@ Four ideas carry it:
 | `ws.js take [--track t]` | claim the first item that can start (else a silent claim); exit 3 with the reason when none |
 | `ws.js start <slug> --track <t> --title "…"` | claim (adds it if new, or sizes a drop); opens `.worktrees/<slug>` from the fresh default branch, or keeps your current branch |
 | `ws.js add <slug> --track <t>` · `set <slug> --after a,b --waits "…" --before <slug>` · `drop <slug>` | new item or size a drop · blocked-by, waiting, priority ("" clears) · remove |
-| `ws.js next <slug> "…"` · `wait <slug> "…"` · `note <slug> "…"` | where to resume · question for you · longer detail in `.project-brain/items/<slug>.md` |
+| `ws.js next <slug> "…"` · `wait <slug> "…"` · `note <slug> "…"` · `notes <slug>` | where to resume · question for you · add to / print `.project-brain/items/<slug>.md` (your feedback; edit it on the default branch too) |
+| `ws.js checkpoint` · `recent [n]` | record the branch's state without an LLM (push, claim, refresh a stale note; SessionEnd runs it) · last merged PRs: what happened lately |
 | `ws.js pr`, `release`, `done`, `sync`, `migrate` | record PR · give back · finish · finish what merged · once per project: archive old sections (open lines to the inbox), add the launcher and the routine block |
-| `ws.js log` · `decide` · `lesson` · `drop-lesson` | history line · your standing decision · lesson inbox · remove a processed lesson |
+| `ws.js decide` · `lesson` · `drop-lesson` · `log` | your standing decision · lesson inbox (review SYSTEM lines) · remove a processed lesson · old history file (kept for pre-4.2 projects) |
 
-The same rule covers `.project-brain/memory/history.md`, `decisions.md`, `.project-brain/inbox/lessons.md` and `.project-brain/items/`.
+The same rule covers `decisions.md`, `.project-brain/inbox/lessons.md` and `.project-brain/items/`. There is no session history file any more: merged PRs are the history (`ws.js recent`).
 
 ## The routine, enforced
 
@@ -72,7 +75,8 @@ The same rule covers `.project-brain/memory/history.md`, `decisions.md`, `.proje
 | Claim, fresh worktree from the default branch | `ws.js take` / `start` |
 | Never commit or push on the default branch | `hooks/guard.js` (PreToolUse) denies it |
 | Bugs found mid-task go to the inbox, not into this task | rule, and `ws.js inbox` |
-| Default branch merged in and tests rerun before the PR; PR; board updated | `ship.js` |
+| Default branch merged in before the PR; checks on GitHub, not on your machine; board updated | `ship.js` |
+| Nothing lost on `/clear`, exit or compact | SessionEnd hook → `ws.js checkpoint`; PreCompact keeps the item and its notes in the summary; `ws.js checkpoint` by hand works the same |
 | Board note current when you stop | `hooks/guard.js` (Stop) holds the turn once when a branch has no item, or its commits are newer than its note by `nudgeMinutes` (60) |
 | Done when merged | `ws.js sync`, on every `ws.js` / `take` |
 
@@ -114,7 +118,7 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `review` (+ `checklists.md`) | independent review: design, footprint, bugs, security, conformance → BROKEN / SYSTEM / OK |
 | `triage` | every inbox drop becomes a sized item, a note on one, or lands where it belongs |
 | `ship` | handover: default branch merged in, tests, push, PR, board |
-| `prime` · `wrap` | session digest · leave the board and history for the next agent |
+| `prime` · `wrap` | who you are and your next task · branch pushed and the board note exact for the next agent |
 | `record-decision` · `plan-product` · `dream` | ADR or rule · roadmap · turn lessons into rule changes as one PR (wrap triggers it) |
 | `setup` | creates the project files (runs by itself on hosts with hooks) |
 
@@ -125,7 +129,7 @@ ADR format (≤15 lines): `record-decision/policies/adr.md`. ADR folder: `docs/a
 | `scripts/ws.js` | the board and shared memory (above) |
 | `scripts/route.js [track]` | size rule, or one track as a checklist |
 | `scripts/test.js --scope affected\|full` | tests at the step's scope; one line on green, failing lines on red, full log under `.git/lifecycle/test-runs/` |
-| `scripts/ship.js [--scope affected]` | merge the default branch in, tests (full unless told), push, open or reuse the PR (`gh`), item waits on O |
+| `scripts/ship.js [--scope affected] [--wait]` | merge the default branch in, push, open or reuse the PR (`gh`), wait for CI (no CI: tests here), green → item waits on O |
 | `hooks/guard.js` | PreToolUse + Stop guard (above) |
 | `.ai-workspace/lc.js <ws\|prime\|route\|ship\|test\|review>` | project launcher (`ws.js migrate` adds it): runs the installed plugin, else a cached clone (cloud) |
 | `scripts/flow.js` | redraw `docs/flow.html` from `tracks.json` |
@@ -165,6 +169,7 @@ Skills, advisors and rules are user-level; setup adds only the project's own mem
   "files": { "decisions": "docs/owner-decisions.md", "adr": "docs/adr", "goal": "wiki/goal.md" },
   "leaseHours": 24,
   "nudgeMinutes": 60,
+  "ship": { "checks": "auto", "waitMinutes": 8 },
   "review": { "runner": "codex exec -" }
 }
 ```
@@ -174,7 +179,7 @@ Without `tests`, `test.js` detects npm, Flutter/Dart or pytest. Without `advisor
 
 | | Context cost |
 |---|---|
-| Session start | goal (≤1.5 KB) + board + rules: about 3-5 KB |
+| Session start | who you are, your next task, goal path + owner list, the routine: about 2.5 KB (prime is a script: no LLM call) |
 | Skill list | one description per skill (~13 lines) |
 | Patch | `run` + `engineering` + the patch checklist; no sub-agents |
 | Task | + `qa` and `reviewer` sub-agents (fresh contexts, a few lines back) |

@@ -9,7 +9,9 @@
  *   ws.js add   <slug> --track <t> --title "<t>"   new ready item, or size an inbox drop
  *   ws.js set   <slug> [--after a,b] [--waits "<why>"] [--before <slug>] [--title "<t>"] [--track <t>]   "" clears
  *   ws.js drop  <slug>                             remove an item (a routed or duplicate drop)
- *   ws.js note  <slug> "<text>"                    detail line in the item's notes file (feedback, where to resume)
+ *   ws.js note  <slug> "<text>" | notes <slug>     add a line to / print the item's notes file (O's feedback, where to resume)
+ *   ws.js checkpoint                               record this branch's state without an LLM: push it, refresh a stale note (SessionEnd runs it)
+ *   ws.js recent [n]                               the last n PRs merged into the default branch (what happened lately)
  *   ws.js migrate                                  once: old sections archived, their open work to the inbox; launcher + routine block
  *   ws.js start <slug> [--track <t> --title "<t>"] [--branch <b>] [--no-worktree]
  *                                                  claim it; open a worktree unless already on a branch
@@ -18,7 +20,7 @@
  *   ws.js pr    <slug> <#n|url>                    record the PR
  *   ws.js release <slug> | done <slug>             give it back | finish it
  *   ws.js sync                                     record PRs and finish merged items, found by branch
- *   ws.js log "<topic> | <outcome>"                history line
+ *   ws.js log "<topic> | <outcome>"                history line (kept for old projects; merged PRs are the history now)
  *   ws.js decide "<area> | <decision>"             owner decision (only what the owner said)
  *   ws.js lesson "<tag> | <lesson>"                lesson inbox line
  *   ws.js drop-lesson "<exact line>"               remove a processed lesson (dream)
@@ -136,6 +138,55 @@ function start(c, cfg, slug, opt) {
     die(`claim released, worktree failed: ${String(e.stderr || e.message).trim()}`);
   }
   console.log(`claimed ${slug} on ${where(c, r)}; worktree ${dir} (branch ${branch}). Work there: cd "${dir}"`);
+  printNotes(c, cfg, slug);
+}
+
+function notesFile(cfg, slug) {
+  return `${cfg.files.notes}/${slug}.md`;
+}
+
+/** The item's notes as the default branch has them (O may edit them there directly). */
+function printNotes(c, cfg, slug, { always } = {}) {
+  const t = readShared(c, notesFile(cfg, slug), { fetch: false }).trim();
+  if (t) console.log(`\nNotes for ${slug} (${notesFile(cfg, slug)}; read them again after a compact):\n${t}`);
+  else if (always) console.log(`no notes for ${slug} (${notesFile(cfg, slug)})`);
+}
+
+/** What happened lately: merged PRs from GitHub, else first-parent commits on the default branch. */
+function recent(c, n) {
+  fetchBase(c);
+  const prs = github.recentMerged(c, c.base, n);
+  if (prs) return console.log(prs.length ? prs.map((p) => `${p.merged} #${p.number} ${p.title}${p.branch ? ` (${p.branch})` : ''}`).join('\n') : 'no merged PRs yet');
+  console.log(tryGit(['log', '--first-parent', '--no-merges', `-${n}`, '--format=%cs %s', baseRef(c)], { cwd: c.cwd }) || 'no history');
+}
+
+/**
+ * The branch's state, recorded without an LLM (SessionEnd hook, /clear, or by hand): push committed
+ * work so others can see and continue it; claim an unclaimed branch; refresh a note older than the last commit.
+ */
+function checkpoint(c, cfg) {
+  if (!c.branch || c.branch === 'HEAD' || c.branch === c.base) return console.log('checkpoint: not on a work branch');
+  const b = board.loadBoard(readShared(c, cfg.files.board));
+  let item = b.items.find((i) => i && i.fields.branch === c.branch);
+  const ahead = Number(tryGit(['rev-list', '--count', `${baseRef(c)}..HEAD`], { cwd: c.cwd }) || 0);
+  if (!item && !ahead) return console.log('checkpoint: nothing to record');
+  const dirty = (tryGit(['status', '--porcelain'], { cwd: c.cwd }) || '').split('\n').filter(Boolean).length;
+  let pushed = false;
+  if (ahead && c.remote) pushed = tryGit(['push', '-q', '-u', c.remote, `HEAD:refs/heads/${c.branch}`], { cwd: c.cwd, timeout: 60000 }) !== null;
+  const subject = tryGit(['log', '-1', '--format=%s'], { cwd: c.cwd }) || '';
+  if (!item) {
+    const slug = board.slugify(c.branch.replace(/^.*\//, ''), b.items.filter(Boolean).map((i) => i.slug));
+    boardEdit(c, cfg, 'start', { slug, track: 'task', title: subject || c.branch, branch: c.branch, by: agentName(), here: true }, `board: checkpoint claims ${c.branch}`);
+    item = { slug, fields: {} };
+  }
+  const tip = Number(tryGit(['log', '-1', '--format=%ct'], { cwd: c.cwd }) || 0) * 1000;
+  const left = dirty ? `; ${dirty} uncommitted file(s) in ${c.cwd}` : '';
+  if (tip - 6e4 > board.stamp(item.fields.seen || item.fields.since)) { // stamps are to the minute
+    boardEdit(c, cfg, 'next', { slug: item.slug, text: `resume from "${subject}"${pushed ? ' (pushed)' : ahead ? ' (not pushed)' : ''}${left} [auto]` }, `board: checkpoint ${item.slug}`);
+  } else if (left && item.mark === board.MARK.active && !/\[auto\]$/.test(item.fields.next || '')) {
+    boardEdit(c, cfg, 'next', { slug: item.slug, text: `${item.fields.next || item.title}${left} [auto]` }, `board: checkpoint ${item.slug}`);
+  }
+  console.log(`checkpoint ${item.slug}: ${ahead} commit(s) ahead${pushed ? ', pushed' : ''}${dirty ? `, ${dirty} uncommitted` : ''}`);
 }
 
 /** Claim the first item that can start; if none, the oldest silent claim (its branch carries on). */
@@ -210,6 +261,13 @@ function main() {
         return start(c, cfg, slug, opt);
       case 'take':
         return take(c, cfg, opt);
+      case 'recent':
+        return recent(c, Number(slug) || 10);
+      case 'checkpoint':
+        return checkpoint(c, cfg);
+      case 'notes':
+        board.apply(readShared(c, cfg.files.board), 'set', { slug }); // the item must exist
+        return printNotes(c, cfg, slug, { always: true });
       case 'migrate':
         return migrate(c, cfg);
       case 'inbox': {
@@ -219,8 +277,8 @@ function main() {
       case 'note': {
         if (!text.trim()) die('note needs a line');
         board.apply(readShared(c, cfg.files.board), 'set', { slug }); // the item must exist
-        const r = updateShared(c, { [`${cfg.files.notes}/${slug}.md`]: (t) => board.prepend(t, `${date} | ${text}`, `# ${slug}`) }, `memory: note ${slug}`);
-        return console.log(`note written to ${cfg.files.notes}/${slug}.md on ${where(c, r)}`);
+        const r = updateShared(c, { [notesFile(cfg, slug)]: (t) => board.prepend(t, `${date} | ${text}`, `# ${slug}\n\nO's feedback and details for this item, newest first. O may edit this file directly on the default branch.`) }, `memory: note ${slug}`);
+        return console.log(`note written to ${notesFile(cfg, slug)} on ${where(c, r)}`);
       }
       case 'set':
       case 'drop':

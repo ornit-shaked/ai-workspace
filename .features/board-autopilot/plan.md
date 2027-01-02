@@ -6,4 +6,5 @@
 - [x] 5. hooks/guard.js + hooks.json (test: guard)
 - [x] 6. migrate: lc.js launcher + routine block on the default branch (test: routine, migrate)
 - [x] 7. Rules, skills run/wrap/ship/triage, tracks.json + flow, README, UPGRADE-4.2, ADR-0012, versions 4.2.0
+- [x] 8. ADR-0013: recent, checkpoint (+ SessionEnd/PreCompact), lean prime, notes, CI-first ship, wrap trimmed, history no longer installed; docs/guide.html (tests: checkpoint, guard SessionEnd, prime)
 Test scope: full after 3, 5, 7.

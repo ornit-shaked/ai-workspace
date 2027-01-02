@@ -56,4 +56,28 @@ function prForBranch(c, branch) {
   return pr ? { number: pr.number, url: pr.html_url, merged: Boolean(pr.merged_at), open: pr.state === 'open', created: pr.created_at } : null;
 }
 
-module.exports = { repoOf, api, prNumber, prMerged, prForBranch };
+/** The last `n` PRs merged into `base`: [{ number, title, merged, branch }] or null (gh unavailable). */
+function recentMerged(c, base, n = 10) {
+  const r = repoOf(c);
+  if (!r) return null;
+  const prs = api(`repos/${r.owner}/${r.repo}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=50`);
+  if (!Array.isArray(prs)) return null;
+  return prs.filter((p) => p.merged_at).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, n)
+    .map((p) => ({ number: p.number, title: p.title, merged: p.merged_at.slice(0, 10), branch: p.head && p.head.ref }));
+}
+
+/** Check runs on a commit: [{ name, status, conclusion, url }] or null. */
+function checks(c, sha) {
+  const r = repoOf(c);
+  const res = r && api(`repos/${r.owner}/${r.repo}/commits/${sha}/check-runs?per_page=100`);
+  return res && Array.isArray(res.check_runs) ? res.check_runs.map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion, url: x.html_url })) : null;
+}
+
+/** 'pending' | 'green' | 'red' | 'none' for a list of check runs. */
+function verdict(runs) {
+  if (!runs || !runs.length) return 'none';
+  if (runs.some((x) => x.status !== 'completed')) return 'pending';
+  return runs.every((x) => ['success', 'neutral', 'skipped'].includes(x.conclusion)) ? 'green' : 'red';
+}
+
+module.exports = { repoOf, api, prNumber, prMerged, prForBranch, recentMerged, checks, verdict };

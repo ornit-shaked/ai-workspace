@@ -9,7 +9,7 @@ Loaded at session start (Claude Code: prime hook; Devin: manifest rules; Codex/C
 - Follow the track only: `scripts/route.js <track>`. Tests through `scripts/test.js --scope affected|full` at the scope a step names.
 - Found an unrelated bug or idea: `ws.js inbox "<text>"` and carry on; never fix it in this task.
 - Blocked by other work: `ws.js set <slug> --after <other>`; by something outside: `--waits "<what, until when>"`; only O can answer: `ws.js wait <slug> "<question>"`. Then carry on with the rest.
-- Handover: the track's review (skill `review`, `engineering/standard.md`), then `scripts/ship.js` (merges the default branch in, full tests, push, PR, board). Never merge; O merges and the board closes the item.
-- Stopping: `ws.js next <slug> "<exact next step>"`; longer detail `ws.js note <slug> "…"`; history `ws.js log` (skill `wrap`).
-- `work-state.md`, history, decisions, lessons and item notes change only through `ws.js`, never in a branch.
+- Handover: the track's review (skill `review`, `engineering/standard.md`), then `scripts/ship.js` (merges the default branch in, push, PR, waits for GitHub CI; tests run here only without CI). Never merge; O merges and the board closes the item.
+- O's notes for your item: `ws.js notes <slug>`; read them at start and after a compact. Stopping: skill `wrap` (`ws.js checkpoint`, then `ws.js next <slug> "<exact next step>"`). What happened lately: `ws.js recent`.
+- `work-state.md`, decisions, lessons and item notes change only through `ws.js` (O may edit notes directly), never in a branch.
 - The goal file (printed at start) says what good means here. Ask an advisor before O; O decides only its "Owner decides" list, merging, and what no advisor settles. Architectural question: skill `adr`.

@@ -19,6 +19,7 @@ const DEFAULTS = {
   tests: null,
   advisors: {},
   review: { runner: 'auto' },
+  ship: { checks: 'auto', waitMinutes: 8 },
 };
 
 function load(root) {
@@ -28,7 +29,7 @@ function load(root) {
   } catch (e) {
     if (e.code !== 'ENOENT') process.stderr.write(`note: .ai-workspace/lifecycle.json ignored (${e.message})\n`);
   }
-  const cfg = { ...DEFAULTS, ...user, files: { ...DEFAULTS.files, ...(user.files || {}) } };
+  const cfg = { ...DEFAULTS, ...user, files: { ...DEFAULTS.files, ...(user.files || {}) }, ship: { ...DEFAULTS.ship, ...(user.ship || {}) } };
   if (user.staleDays && !user.leaseHours) cfg.leaseHours = user.staleDays * 24; // pre-4.2 key
   return cfg;
 }

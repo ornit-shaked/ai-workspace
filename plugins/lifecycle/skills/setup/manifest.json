@@ -21,10 +21,6 @@
       "target": ".project-brain/goal.md"
     },
     {
-      "source": "templates/project/.project-brain/memory/history.md",
-      "target": ".project-brain/memory/history.md"
-    },
-    {
       "source": "templates/project/.project-brain/memory/instructions.md",
       "target": ".project-brain/memory/instructions.md"
     },

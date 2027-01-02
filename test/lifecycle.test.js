@@ -228,33 +228,29 @@ test('test.js: maps changed files to tests, skips docs-only, reports one line', 
   assert.ok(red.stdout.split('\n').length <= 32);
 });
 
-test('prime: silent on resume and for workers; prints board and rules otherwise', () => {
+test('prime: silent on resume and for workers; otherwise who you are, your next task, the goal path and the routine', () => {
   const { a } = setup();
   ws(a, 'add', 'p1', '--track', 'task', '--title', 'P1');
   const hook = (input, extra = {}) => spawnSync(process.execPath, [path.join(L, 'skills/prime/run.js')], { cwd: a, env: { ...env, ...extra }, input, encoding: 'utf-8' });
   assert.strictEqual(hook('{"source":"resume"}').stdout, '');
   assert.strictEqual(hook('{"source":"startup"}', { LIFECYCLE_ROLE: 'worker' }).stdout, '');
   const out = JSON.parse(hook('{"source":"startup"}').stdout);
-  assert.match(out.systemMessage, /0 in progress, 0 waiting on you, 1 can start, 0 blocked, 0 in the inbox/);
-  assert.match(out.hookSpecificOutput.additionalContext, /You can start \(first = next\):\n {2}p1 \(task\)/);
-  assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
-  assert.ok(Buffer.byteLength(out.hookSpecificOutput.additionalContext) < 5120, 'digest stays small');
-  assert.match(out.hookSpecificOutput.additionalContext, /Goal not filled/);
+  assert.match(out.systemMessage, /0 in progress, 0 waiting on O, 1 can start, 0 blocked, 0 in the inbox/);
+  const ctxt = out.hookSpecificOutput.additionalContext;
+  assert.match(ctxt, /You are test\. Board on master/);
+  assert.match(ctxt, /Next for you: p1 \(task\) — P1\. `ws\.js take` claims it\./);
+  assert.match(ctxt, new RegExp(`node "${L.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/scripts/ws.js"`));
+  assert.match(ctxt, /Goal: \.project-brain\/goal\.md; read it before a trade-off or ADR\. Not filled/);
+  assert.match(ctxt, /Owner decides: money or paid services/, 'default owner list without a goal file');
+  assert.ok(!/Last session/.test(ctxt), 'no history');
+  assert.ok(Buffer.byteLength(ctxt) < 3500, `digest ${Buffer.byteLength(ctxt)} bytes`);
   fs.mkdirSync(path.join(a, '.project-brain'), { recursive: true });
-  fs.copyFileSync(path.join(L, 'skills/setup/templates/project/.project-brain/goal.md'), path.join(a, '.project-brain/goal.md'));
-  const empty = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  assert.match(empty, /Owner decides: money or paid services/, 'default owner list even when empty');
-  assert.match(empty, /Goal not filled .* Never hold the user's request for it/);
-  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), '# Goal\r\n\r\n- **Purpose:** a shop\r\n  for kids\r\nLifetime: years\r\nRuns on: web\r\nPriorities: p95 < 200ms\r\nConstraints: <budget>\r\nOwner decides: money\r\n');
-  const ctxt = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  assert.match(ctxt, /Goal \(\.project-brain\/goal\.md\):\nPurpose: a shop for kids\nLifetime: years\nRuns on: web\nPriorities: p95 < 200ms\nOwner decides: money\n/);
-  assert.ok(!/Goal not filled|Constraints/.test(ctxt));
-  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), `Purpose: ${'מטרה ארוכה '.repeat(400)}\nLifetime: years\nRuns on: web\n`);
-  const big = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
-  const goalPart = big.slice(big.indexOf('Goal ('), big.indexOf('\n\n', big.indexOf('Goal (')));
-  assert.ok(Buffer.byteLength(goalPart) < 1700, `goal capped in bytes (${Buffer.byteLength(goalPart)})`);
-  assert.match(goalPart, /\nOwner decides: money or paid services/, 'owner list survives the cap');
-  assert.ok(Buffer.byteLength(big) < 5120, `digest ${Buffer.byteLength(big)} bytes`);
+  fs.writeFileSync(path.join(a, '.project-brain/goal.md'), 'Purpose: a shop\nLifetime: years\nRuns on: web\nOwner decides: money\n');
+  const filled = JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext;
+  assert.match(filled, /Goal: \.project-brain\/goal\.md; read it before a trade-off or ADR\.\nOwner decides: money\n/);
+  git(a, 'checkout', '-q', '-b', 'p1');
+  ws(a, 'start', 'p1');
+  assert.match(JSON.parse(hook('{}').stdout).hookSpecificOutput.additionalContext, /You hold p1 \(task\) on p1: P1\. O's notes: `ws\.js notes p1`/);
 });
 
 test('setup installs the goal file, and the ADR format the adr skill points to exists', () => {
@@ -443,7 +439,8 @@ test('ws inbox, note and migrate write the default branch only', () => {
   assert.match(ws(a, 'migrate').stdout, /nothing to change/);
   ws(a, 'inbox', 'C03: the door peeks');
   assert.strictEqual(ws(a, 'note', 'x', 'feedback: too fast').status, 0);
-  assert.match(remoteFile(a, '.project-brain/items/x.md'), /^# x\n\n---\n\d{4}-\d\d-\d\d \| feedback: too fast$/);
+  assert.match(remoteFile(a, '.project-brain/items/x.md'), /^# x\n\nO's feedback[^\n]*\n\n---\n\d{4}-\d\d-\d\d \| feedback: too fast$/);
+  assert.match(ws(a, 'notes', 'x').stdout, /Notes for x[\s\S]*feedback: too fast/);
   assert.notStrictEqual(ws(a, 'note', 'nope', 'z').status, 0);
   assert.strictEqual(git(a, 'status', '--porcelain'), '');
 });
@@ -578,4 +575,49 @@ test('board 4.2: stamps are UTC; a takeover fails when the claim moved; unknown 
   assert.match(t, /- \[x\] \*\*s\*\* \(task\) — S \| branch: s \| done: 2027-01-02/);
   assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n(no tasks yet)\n- (none)\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| (no features yet) | ⬜ |\n<!-- lifecycle:features-end -->\n'), []);
   assert.deepStrictEqual(board.legacyOpen('<!-- lifecycle:ready-begin -->\n- firebase: later\n<!-- lifecycle:ready-end -->\n<!-- lifecycle:features-begin -->\n| Feature | a |\n|---|---|\n| **auth** - Auth | ✅ |\n| **pay** - Pay | ⬜ |\n<!-- lifecycle:features-end -->\n'), ['firebase: later', 'feature pay - Pay (open in the old Features table)']);
+});
+
+test('checkpoint: pushes the branch, claims an unclaimed one, refreshes a stale note; recent falls back to git', () => {
+  const { a } = setup();
+  ws(a, 'add', 'z', '--track', 'task', '--title', 'Z');
+  git(a, 'pull', '-q', '--ff-only');
+  git(a, 'checkout', '-q', '-b', 'feat/tap');
+  fs.writeFileSync(path.join(a, 't.js'), 't');
+  git(a, 'add', 't.js');
+  git(a, 'commit', '-qm', 'tap fix half done');
+  let r = ws(a, 'checkpoint');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /checkpoint tap: 1 commit\(s\) ahead, pushed/);
+  assert.strictEqual(git(a, 'rev-parse', 'HEAD'), git(a, 'rev-parse', 'origin/feat/tap'));
+  assert.match(remoteFile(a, 'work-state.md'), /\*\*tap\*\* \(task\) — tap fix half done \| branch: feat\/tap .*next: resume from "tap fix half done" \(pushed\) \[auto\]/);
+  ws(a, 'next', 'tap', 'write the test');
+  fs.writeFileSync(path.join(a, 'u.js'), 'u');
+  r = ws(a, 'checkpoint');
+  assert.match(remoteFile(a, 'work-state.md'), /next: write the test; 1 uncommitted file\(s\) in .* \[auto\]/);
+  git(a, 'checkout', '-q', 'master');
+  assert.match(ws(a, 'checkpoint').stdout, /not on a work branch/);
+  assert.match(ws(a, 'recent', '3').stdout, /board: /, 'git fallback lists the default branch');
+  const gh = require(path.join(L, 'lib', 'github.js'));
+  assert.strictEqual(gh.verdict([]), 'none');
+  assert.strictEqual(gh.verdict([{ status: 'in_progress' }, { status: 'completed', conclusion: 'success' }]), 'pending');
+  assert.strictEqual(gh.verdict([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }]), 'green');
+  assert.strictEqual(gh.verdict([{ status: 'completed', conclusion: 'failure' }]), 'red');
+});
+
+test('guard: SessionEnd starts a checkpoint in the background; PreCompact keeps the item in the summary', () => {
+  const { a } = setup();
+  ws(a, 'add', 'w', '--track', 'task', '--title', 'W');
+  git(a, 'pull', '-q', '--ff-only');
+  git(a, 'checkout', '-q', '-b', 'w');
+  ws(a, 'start', 'w');
+  fs.writeFileSync(path.join(a, 'w.js'), 'w');
+  git(a, 'add', 'w.js');
+  execFileSync('git', ['commit', '-qm', 'w work'], { cwd: a, env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() + 36e5).toISOString() } }); // an hour after the claim
+  const guard = (ev) => spawnSync(process.execPath, [path.join(L, 'hooks/guard.js')], { cwd: a, env, input: JSON.stringify({ cwd: a, ...ev }), encoding: 'utf-8' });
+  assert.match(guard({ hook_event_name: 'PreCompact' }).stdout, /board item w .*ws\.js" notes w/);
+  const t0 = Date.now();
+  assert.strictEqual(guard({ hook_event_name: 'SessionEnd', reason: 'clear' }).status, 0);
+  assert.ok(Date.now() - t0 < 1500, 'returns within the SessionEnd budget');
+  for (let i = 0; i < 50 && !/resume from "w work"/.test(remoteFile(a, 'work-state.md')); i++) spawnSync('sleep', ['0.2']);
+  assert.match(remoteFile(a, 'work-state.md'), /next: resume from "w work" \(pushed\) \[auto\]/);
 });
